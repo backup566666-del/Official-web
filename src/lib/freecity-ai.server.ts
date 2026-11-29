@@ -137,8 +137,7 @@ function mapGeminiApiError(err: unknown): { status: number; message: string } {
   if (lower.includes("resource_exhausted") || lower.includes("429")) {
     return {
       status: 429,
-      message:
-        "FREE CITY AI is temporarily busy right now. Please wait a moment and try again.",
+      message: "FREE CITY AI is temporarily busy right now. Please wait a moment and try again.",
     };
   }
   if (lower.includes("not_found") || lower.includes("404")) {
@@ -149,8 +148,7 @@ function mapGeminiApiError(err: unknown): { status: number; message: string } {
   }
   return {
     status: 502,
-    message:
-      "FREE CITY AI could not process your request right now. Please try again in a moment.",
+    message: "FREE CITY AI could not process your request right now. Please try again in a moment.",
   };
 }
 

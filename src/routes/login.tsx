@@ -15,7 +15,9 @@ import {
 } from "firebase/auth";
 import {
   ArrowRight,
+  Check,
   CheckCircle2,
+  Copy,
   ExternalLink,
   Eye,
   EyeOff,
@@ -85,7 +87,12 @@ function formatAuthError(
         return "Google sign-in popup could not complete inside this embedded window. Open the portal in a new tab or try Redirect Sign-In below.";
       case "auth/web-storage-unsupported":
         return "Browser storage is blocked in this embedded frame. Open the portal in a new browser tab to sign in.";
-      case "auth/unauthorized-domain":
+      case "auth/unauthorized-domain": {
+        const host = typeof window !== "undefined" ? window.location.hostname : "";
+        return host
+          ? `This domain (${host}) is not authorized for Firebase sign-in yet. Add it under Firebase Console → Authentication → Settings → Authorized domains.`
+          : "This domain is not authorized for Firebase sign-in yet. Add it under Firebase Console → Authentication → Settings → Authorized domains.";
+      }
       case "auth/app-not-authorized":
       case "auth/invalid-api-key":
         return "Sign-in is temporarily unavailable from this address. Please open the official Free City portal or try again later.";
@@ -140,6 +147,8 @@ function LoginPage() {
     null,
   );
   const [error, setError] = useState<string | null>(null);
+  const [unauthorizedDomain, setUnauthorizedDomain] = useState<string | null>(null);
+  const [copiedDomain, setCopiedDomain] = useState(false);
   const [popupBlockedInFrame, setPopupBlockedInFrame] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [heroImgFailed, setHeroImgFailed] = useState(false);
@@ -209,12 +218,23 @@ function LoginPage() {
           }
         } catch (err) {
           if (active) {
+            const code = getAuthErrorCode(err);
+            if (code === "auth/unauthorized-domain") {
+              const host =
+                typeof window !== "undefined" && window.location.hostname
+                  ? window.location.hostname
+                  : "localhost";
+              setUnauthorizedDomain(host);
+              setCopiedDomain(false);
+            }
             setError(formatAuthError(err, "google"));
           }
         }
       }
 
-      await auth.authStateReady();
+      if (typeof auth.authStateReady === "function") {
+        await auth.authStateReady();
+      }
       if (active && auth.currentUser && !signingInRef.current) {
         redirectToDashboard();
       }
@@ -245,6 +265,16 @@ function LoginPage() {
   function handleAuthFailure(err: unknown, providerKey: "google" | "discord" | "email" | "reset") {
     const code = getAuthErrorCode(err);
     const inIframe = typeof window !== "undefined" && window.self !== window.top;
+    if (code === "auth/unauthorized-domain") {
+      const host =
+        typeof window !== "undefined" && window.location.hostname
+          ? window.location.hostname
+          : "localhost";
+      setUnauthorizedDomain(host);
+      setCopiedDomain(false);
+    } else {
+      setUnauthorizedDomain(null);
+    }
     if (
       code === "auth/popup-blocked" ||
       (inIframe &&
@@ -258,8 +288,20 @@ function LoginPage() {
     setError(formatAuthError(err, providerKey));
   }
 
+  async function handleCopyDomain() {
+    if (!unauthorizedDomain || typeof navigator === "undefined" || !navigator.clipboard) return;
+    try {
+      await navigator.clipboard.writeText(unauthorizedDomain);
+      setCopiedDomain(true);
+      toast.success(`Copied ${unauthorizedDomain}`);
+    } catch {
+      toast.error("Could not copy domain to clipboard.");
+    }
+  }
+
   async function handleGoogle(connectDiscordAfter = false) {
     setError(null);
+    setUnauthorizedDomain(null);
     setPopupBlockedInFrame(false);
     setStatusMessage(null);
     const providerKey = connectDiscordAfter ? "discord" : "google";
@@ -294,6 +336,7 @@ function LoginPage() {
 
   async function handleGoogleRedirect() {
     setError(null);
+    setUnauthorizedDomain(null);
     setPopupBlockedInFrame(false);
     setBusyProvider("google");
     if ((discordIntent || hasDiscordIntentInUrl()) && typeof window !== "undefined") {
@@ -310,6 +353,7 @@ function LoginPage() {
   async function handleEmailSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setError(null);
+    setUnauthorizedDomain(null);
     setPopupBlockedInFrame(false);
     setStatusMessage(null);
 
@@ -473,6 +517,8 @@ function LoginPage() {
                 onClick={() => {
                   setMode("signin");
                   setError(null);
+                  setUnauthorizedDomain(null);
+                  setPopupBlockedInFrame(false);
                   setStatusMessage(null);
                 }}
                 className={cn(
@@ -491,6 +537,8 @@ function LoginPage() {
                 onClick={() => {
                   setMode("signup");
                   setError(null);
+                  setUnauthorizedDomain(null);
+                  setPopupBlockedInFrame(false);
                   setStatusMessage(null);
                 }}
                 className={cn(
@@ -605,6 +653,8 @@ function LoginPage() {
                         onClick={() => {
                           setMode("reset");
                           setError(null);
+                          setUnauthorizedDomain(null);
+                          setPopupBlockedInFrame(false);
                           setStatusMessage(null);
                         }}
                         className="cursor-pointer text-xs font-semibold text-electric underline-offset-4 hover:underline"
@@ -698,6 +748,25 @@ function LoginPage() {
                   className="space-y-2.5 rounded-xl border border-destructive/45 bg-destructive/15 px-3.5 py-2.5 text-xs leading-relaxed text-red-200"
                 >
                   <p>{error}</p>
+                  {unauthorizedDomain && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/15 bg-black/40 px-2.5 py-1.5">
+                      <code className="break-all font-mono text-[11px] text-white">
+                        {unauthorizedDomain}
+                      </code>
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyDomain()}
+                        className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-electric/50 bg-electric/15 px-2.5 py-1 text-[11px] font-semibold text-electric transition-colors hover:bg-electric/25"
+                      >
+                        {copiedDomain ? (
+                          <Check className="h-3 w-3" />
+                        ) : (
+                          <Copy className="h-3 w-3" />
+                        )}
+                        {copiedDomain ? "Copied domain" : "Copy domain"}
+                      </button>
+                    </div>
+                  )}
                   {popupBlockedInFrame && (
                     <div className="flex flex-wrap gap-2 pt-0.5">
                       <a
@@ -758,6 +827,8 @@ function LoginPage() {
                   onClick={() => {
                     setMode("signin");
                     setError(null);
+                    setUnauthorizedDomain(null);
+                    setPopupBlockedInFrame(false);
                     setStatusMessage(null);
                   }}
                   className="w-full cursor-pointer py-1 text-center text-xs font-semibold text-electric hover:underline"

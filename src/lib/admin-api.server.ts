@@ -1280,9 +1280,6 @@ export async function handleAdminApiRequest(request: Request): Promise<Response 
     return jsonResponse({ error: "Admin endpoint not found." }, 404);
   } catch (err) {
     console.error("Admin API error:", err);
-    return jsonResponse(
-      { error: "Administration request could not be completed right now." },
-      500,
-    );
+    return jsonResponse({ error: "Administration request could not be completed right now." }, 500);
   }
 }

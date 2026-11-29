@@ -511,9 +511,7 @@ export function TopUpCheckoutModal({
                       </span>
                     </>
                   ) : (
-                    <span className="text-muted-foreground">
-                      Ready ({activeCurrency})
-                    </span>
+                    <span className="text-muted-foreground">Ready ({activeCurrency})</span>
                   )}
                 </dd>
               </div>

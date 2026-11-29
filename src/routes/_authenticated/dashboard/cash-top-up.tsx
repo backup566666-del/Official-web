@@ -94,8 +94,8 @@ function CashTopUpPage() {
 
         <p className="mt-4 max-w-2xl text-sm leading-relaxed text-muted-foreground">
           Cash Top-up is kept separate from Game Top-up (FC Packs) so your character wallet and
-          store perks remain clearly organized. Direct cash bundles are coming soon; official
-          Naira FC bundles are active on{" "}
+          store perks remain clearly organized. Direct cash bundles are coming soon; official Naira
+          FC bundles are active on{" "}
           <Link to="/dashboard/top-up" className="font-semibold text-gold hover:underline">
             Game Top-up
           </Link>

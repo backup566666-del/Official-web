@@ -448,7 +448,9 @@ function AdminOrdersPage() {
                       <span>
                         Email:{" "}
                         <strong className="text-foreground">
-                          {receipt.emailStatus === "pending_config" ? "Queued" : receipt.emailStatus}
+                          {receipt.emailStatus === "pending_config"
+                            ? "Queued"
+                            : receipt.emailStatus}
                         </strong>
                       </span>
                       <span>

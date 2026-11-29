@@ -15,10 +15,7 @@ import {
   syncMemberDiscordAndBot,
 } from "./discord.server";
 import * as firebaseAdmin from "./firebase-admin.server";
-import {
-  isFirestoreAdminConfigured,
-  verifyFirebaseIdToken,
-} from "./firebase-admin.server";
+import { isFirestoreAdminConfigured, verifyFirebaseIdToken } from "./firebase-admin.server";
 import { probeRailwayBotHealth, railwayBotEnv } from "./freecity-bot.server";
 
 function isDesignatedTechnicalOperator(user: {
@@ -26,8 +23,12 @@ function isDesignatedTechnicalOperator(user: {
   email: string;
   emailVerified: boolean;
 }): boolean {
-  if (typeof firebaseAdmin.isServerDesignatedOwner === "function") {
-    return firebaseAdmin.isServerDesignatedOwner(user);
+  try {
+    if (typeof firebaseAdmin.isServerDesignatedOwner === "function") {
+      return firebaseAdmin.isServerDesignatedOwner(user);
+    }
+  } catch {
+    // Fall back when partial test mocks omit isServerDesignatedOwner.
   }
   return (
     user.emailVerified &&
