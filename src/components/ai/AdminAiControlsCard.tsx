@@ -24,11 +24,17 @@ import {
 import { fetchAdminAiSettings, updateAdminAiSettingsClient } from "@/lib/ai-client";
 import { formatFirestoreDate } from "@/lib/firebase";
 
-export function AdminAiControlsCard({ user }: { user: User }) {
+export function AdminAiControlsCard({
+  user,
+  settingsUrl = "/api/ai/admin/settings",
+}: {
+  user: User;
+  settingsUrl?: string;
+}) {
   const queryClient = useQueryClient();
   const settingsQuery = useQuery({
-    queryKey: ["admin-ai-settings", user.uid],
-    queryFn: () => fetchAdminAiSettings(user),
+    queryKey: ["admin-ai-settings", user.uid, settingsUrl],
+    queryFn: () => fetchAdminAiSettings(user, settingsUrl),
   });
 
   const [enabled, setEnabled] = useState(true);
@@ -60,18 +66,23 @@ export function AdminAiControlsCard({ user }: { user: User }) {
     event.preventDefault();
     setSaving(true);
     try {
-      const updated = await updateAdminAiSettingsClient(user, {
-        enabled,
-        model,
-        searchProvider,
-        memberHourlyLimit: Number(memberHourlyLimit),
-        guestHourlyLimit: Number(guestHourlyLimit),
-        maxInputChars: Number(maxInputChars),
-        maintenanceMessage,
-        ...(geminiApiKeyInput.trim() ? { geminiApiKey: geminiApiKeyInput.trim() } : {}),
-        ...(searchApiKeyInput.trim() ? { searchApiKey: searchApiKeyInput.trim() } : {}),
-        ...(searchEngineIdInput.trim() ? { searchEngineId: searchEngineIdInput.trim() } : {}),
-      });
+      const updated = await updateAdminAiSettingsClient(
+        user,
+        {
+          enabled,
+          model,
+          searchProvider,
+          memberHourlyLimit: Number(memberHourlyLimit),
+          guestHourlyLimit: Number(guestHourlyLimit),
+          maxInputChars: Number(maxInputChars),
+          maintenanceMessage,
+          ...(geminiApiKeyInput.trim() ? { geminiApiKey: geminiApiKeyInput.trim() } : {}),
+          ...(searchApiKeyInput.trim() ? { searchApiKey: searchApiKeyInput.trim() } : {}),
+          ...(searchEngineIdInput.trim() ? { searchEngineId: searchEngineIdInput.trim() } : {}),
+        },
+        settingsUrl,
+      );
+      queryClient.setQueryData(["admin-ai-settings", user.uid, settingsUrl], updated);
       queryClient.setQueryData(["admin-ai-settings", user.uid], updated);
       await queryClient.invalidateQueries({ queryKey: ["freecity-ai-status"] });
       setGeminiApiKeyInput("");
@@ -88,11 +99,16 @@ export function AdminAiControlsCard({ user }: { user: User }) {
   async function handleClearSecret(field: "gemini" | "searchKey" | "engineId") {
     setSaving(true);
     try {
-      const updated = await updateAdminAiSettingsClient(user, {
-        ...(field === "gemini" ? { clearGeminiApiKey: true } : {}),
-        ...(field === "searchKey" ? { clearSearchApiKey: true } : {}),
-        ...(field === "engineId" ? { clearSearchEngineId: true } : {}),
-      });
+      const updated = await updateAdminAiSettingsClient(
+        user,
+        {
+          ...(field === "gemini" ? { clearGeminiApiKey: true } : {}),
+          ...(field === "searchKey" ? { clearSearchApiKey: true } : {}),
+          ...(field === "engineId" ? { clearSearchEngineId: true } : {}),
+        },
+        settingsUrl,
+      );
+      queryClient.setQueryData(["admin-ai-settings", user.uid, settingsUrl], updated);
       queryClient.setQueryData(["admin-ai-settings", user.uid], updated);
       await queryClient.invalidateQueries({ queryKey: ["freecity-ai-status"] });
       toast.success("Stored server override cleared.");
@@ -142,8 +158,8 @@ export function AdminAiControlsCard({ user }: { user: User }) {
                 Storage:{" "}
                 <strong className="text-foreground">
                   {data.persistenceMode === "firestore"
-                    ? "Firestore Admin Persistent"
-                    : "Server Runtime Memory + .env"}
+                    ? "Encrypted Server Vault"
+                    : "Server Runtime"}
                 </strong>
               </span>
             </div>
@@ -326,10 +342,7 @@ export function AdminAiControlsCard({ user }: { user: User }) {
                 <h3 className="flex items-center gap-2 text-xs font-bold uppercase tracking-[0.2em] text-electric">
                   <KeyRound className="h-4 w-4" /> Server API Credentials (Write-Only)
                 </h3>
-                <span className="text-xs text-muted-foreground">
-                  Fallback env vars: <code className="text-foreground">GEMINI_API_KEY</code> ·{" "}
-                  <code className="text-foreground">AI_SEARCH_API_KEY</code>
-                </span>
+                <span className="text-xs text-muted-foreground">Write-only server storage</span>
               </div>
 
               <div className="grid gap-4 md:grid-cols-2">
@@ -349,7 +362,7 @@ export function AdminAiControlsCard({ user }: { user: User }) {
                       autoComplete="new-password"
                       value={geminiApiKeyInput}
                       onChange={(e) => setGeminiApiKeyInput(e.target.value)}
-                      placeholder="Paste new GEMINI_API_KEY to set/replace"
+                      placeholder="Enter new Gemini API key (write-only)"
                     />
                     {data.credentials.geminiKeySource === "admin_store" && (
                       <Button

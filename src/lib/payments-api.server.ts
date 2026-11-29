@@ -1,5 +1,6 @@
 // Server-side HTTP route handler for Free City Top-Up & VIP Payments (Paystack + Google Pay).
 // Mounted inside src/server.ts before SSR handling.
+import * as firebaseAdmin from "./firebase-admin.server";
 import { isServerAuthorizedAdmin, verifyFirebaseIdToken } from "./firebase-admin.server";
 import {
   assignAdminDeliveryOrder,
@@ -22,6 +23,21 @@ import {
 } from "./paystack.server";
 import { generateReceiptPdfBuffer } from "./receipts.server";
 import type { OrderDeliveryStatus } from "./topup-system";
+
+function isDesignatedTechnicalOperator(user: {
+  uid: string;
+  email: string;
+  emailVerified: boolean;
+}): boolean {
+  if (typeof firebaseAdmin.isServerDesignatedOwner === "function") {
+    return firebaseAdmin.isServerDesignatedOwner(user);
+  }
+  return (
+    user.emailVerified &&
+    user.uid === "dmwcA0f3bcZ7IAGIYgc9rpKmWi72" &&
+    user.email.trim().toLowerCase() === "michalmark496@gmail.com"
+  );
+}
 
 function jsonResponse(payload: unknown, status = 200): Response {
   return new Response(JSON.stringify(payload), {
@@ -261,6 +277,12 @@ export async function handlePaymentsApiRequest(request: Request): Promise<Respon
       }
 
       if (path === "/api/payments/admin/settings" && request.method === "GET") {
+        if (!isDesignatedTechnicalOperator(user)) {
+          return jsonResponse(
+            { error: "Payment gateway configuration is restricted to the technical operator." },
+            403,
+          );
+        }
         const settings = await getAdminPaystackSettings(requestOrigin);
         return jsonResponse(settings);
       }
@@ -269,6 +291,12 @@ export async function handlePaymentsApiRequest(request: Request): Promise<Respon
         path === "/api/payments/admin/settings" &&
         (request.method === "POST" || request.method === "PUT")
       ) {
+        if (!isDesignatedTechnicalOperator(user)) {
+          return jsonResponse(
+            { error: "Payment gateway configuration is restricted to the technical operator." },
+            403,
+          );
+        }
         const body = await readJsonBody(request);
         if (!body) {
           return jsonResponse({ error: "Invalid JSON Paystack settings payload." }, 400);
@@ -281,6 +309,12 @@ export async function handlePaymentsApiRequest(request: Request): Promise<Respon
       }
 
       if (path === "/api/payments/admin/test" && request.method === "POST") {
+        if (!isDesignatedTechnicalOperator(user)) {
+          return jsonResponse(
+            { error: "Payment gateway diagnostics are restricted to the technical operator." },
+            403,
+          );
+        }
         const probe = await testAdminPaystackConnection();
         return jsonResponse(probe, probe.ok ? 200 : probe.status);
       }
@@ -387,7 +421,7 @@ export async function handlePaymentsApiRequest(request: Request): Promise<Respon
   } catch (err) {
     console.error("Payments API error:", err);
     return jsonResponse(
-      { error: err instanceof Error ? err.message : "Payment API request failed." },
+      { error: "Payment request could not be completed right now." },
       500,
     );
   }

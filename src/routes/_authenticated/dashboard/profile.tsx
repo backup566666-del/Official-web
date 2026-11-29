@@ -32,6 +32,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { profileInitials, useMemberProfile } from "@/hooks/use-member-profile";
+import { fetchAdminMe } from "@/lib/admin-client";
 import { resolveMemberIdentity } from "@/lib/badges";
 import { fetchResolvedMemberIdentity } from "@/lib/badges-client";
 import {
@@ -161,8 +162,15 @@ function ProfilePage() {
     discordConnection: connection,
   });
 
+  const adminMeQuery = useQuery({
+    queryKey: ["admin-me", user.uid],
+    enabled: isVerified,
+    staleTime: 60_000,
+    queryFn: () => fetchAdminMe(user).catch(() => null),
+  });
+
   const identity = identityQuery.data ?? fallbackIdentity;
-  const isAdmin = isAdminUser(user, profile);
+  const isAdmin = Boolean(adminMeQuery.data?.isAuthorizedAdmin) || isAdminUser(user, profile);
 
   // Strictly prioritize Discord avatar on My Profile; never display Gmail user.photoURL here.
   const discordAvatarUrl = connection?.avatarUrl || null;
@@ -522,11 +530,18 @@ function ProfilePage() {
                   </Link>
                 </Button>
                 {isAdmin && (
-                  <Button asChild variant="gold" size="default">
-                    <Link to="/dashboard/admin-orders">
-                      <ClipboardList className="h-4 w-4" /> Admin Delivery Queue
-                    </Link>
-                  </Button>
+                  <>
+                    <Button asChild variant="gold" size="default">
+                      <Link to="/admin">
+                        <ShieldCheck className="h-4 w-4" /> Administration Control Center
+                      </Link>
+                    </Button>
+                    <Button asChild variant="glass" size="default">
+                      <Link to="/dashboard/admin-orders">
+                        <ClipboardList className="h-4 w-4" /> Admin Delivery Queue
+                      </Link>
+                    </Button>
+                  </>
                 )}
               </div>
             </div>

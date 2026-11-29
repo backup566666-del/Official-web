@@ -76,6 +76,18 @@ describe("Firebase blueprint & Firestore validation", () => {
       "/deliveryOrders/{orderId}",
       "/topUpAuditLogs/{logId}",
       "/counters/{counterId}",
+      "/adminRoster/{userId}",
+      "/memberGovernance/{userId}",
+      "/disciplinaryRecords/{recordId}",
+      "/moderationReports/{reportId}",
+      "/adminRequests/{requestId}",
+      "/memberAdminNotes/{noteId}",
+      "/memberNotifications/{notificationId}",
+      "/communicationTemplates/{templateId}",
+      "/communicationLogs/{commId}",
+      "/emailConfig/{configId}",
+      "/emailSecrets/{secretId}",
+      "/adminAuditLogs/{logId}",
     ]);
   });
 

@@ -5,8 +5,24 @@ import {
   getPublicAiStatus,
   updateAdminAiSettings,
 } from "./ai-config.server";
-import { isServerAuthorizedAdmin, verifyFirebaseIdToken } from "./firebase-admin.server";
+import * as firebaseAdmin from "./firebase-admin.server";
+import { verifyFirebaseIdToken } from "./firebase-admin.server";
 import { generateFreeCityAiReply, type IncomingChatTurn } from "./freecity-ai.server";
+
+function isDesignatedTechnicalOperator(user: {
+  uid: string;
+  email: string;
+  emailVerified: boolean;
+}): boolean {
+  if (typeof firebaseAdmin.isServerDesignatedOwner === "function") {
+    return firebaseAdmin.isServerDesignatedOwner(user);
+  }
+  return (
+    user.emailVerified &&
+    user.uid === "dmwcA0f3bcZ7IAGIYgc9rpKmWi72" &&
+    user.email.trim().toLowerCase() === "michalmark496@gmail.com"
+  );
+}
 
 function jsonResponse(payload: unknown, status = 200): Response {
   return new Response(JSON.stringify(payload), {
@@ -117,9 +133,9 @@ export async function handleAiApiRequest(request: Request): Promise<Response | n
       if (!user) {
         return jsonResponse({ error: "Please sign in with a verified Google account first." }, 401);
       }
-      if (!(await isServerAuthorizedAdmin(user))) {
+      if (!isDesignatedTechnicalOperator(user)) {
         return jsonResponse(
-          { error: "Administrator access is required to manage FREE CITY AI settings." },
+          { error: "AI infrastructure controls are restricted to the technical operator." },
           403,
         );
       }
@@ -146,7 +162,7 @@ export async function handleAiApiRequest(request: Request): Promise<Response | n
   } catch (err) {
     console.error("AI API error:", err);
     return jsonResponse(
-      { error: err instanceof Error ? err.message : "AI API request failed." },
+      { error: "FREE CITY AI could not process your request right now." },
       500,
     );
   }

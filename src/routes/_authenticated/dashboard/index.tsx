@@ -31,6 +31,7 @@ import { DiscordIcon } from "@/components/site/DiscordIcon";
 import { DiscordPanel } from "@/components/site/DiscordPanel";
 import { Button } from "@/components/ui/button";
 import { profileInitials, useMemberProfile } from "@/hooks/use-member-profile";
+import { fetchAdminMe } from "@/lib/admin-client";
 import { resolveMemberIdentity } from "@/lib/badges";
 import { startDiscordOAuth } from "@/lib/discord-client";
 import {
@@ -128,7 +129,14 @@ function DashboardHome() {
     playerIdentityQuery.data?.freeCityPlayerId ??
     connection?.freeCityPlayerId ??
     formatFreeCityPlayerId(connection?.discordUserId);
-  const isAdmin = isAdminUser(user, profile);
+  const adminMeQuery = useQuery({
+    queryKey: ["admin-me", user.uid],
+    enabled: isVerified,
+    staleTime: 60_000,
+    queryFn: () => fetchAdminMe(user).catch(() => null),
+  });
+
+  const isAdmin = Boolean(adminMeQuery.data?.isAuthorizedAdmin) || isAdminUser(user, profile);
   const applications = applicationsQuery.data ?? [];
   const events = eventsQuery.data ?? [];
 
@@ -182,7 +190,7 @@ function DashboardHome() {
   const hasApplicationsOrEvents = applications.length > 0 || events.length > 0;
 
   const googleStatusValue = user.emailVerified ? "Connected & Verified" : "Connected";
-  const googleDetail = profile?.email || user.email || "Signed in via Firebase";
+  const googleDetail = profile?.email || user.email || "Signed in with Google";
 
   const discordStatusValue =
     isVerified && connectionQuery.isPending
@@ -234,7 +242,7 @@ function DashboardHome() {
         ? connection.aiAccessEnabled
           ? `AI Access: ${connection.aiAccessTier || "Enabled"}`
           : "AI Access: Not enabled"
-        : "Synced via Free City Railway bot when configured";
+        : "Synced with your Free City profile";
 
   async function handleCopyUid() {
     try {
@@ -321,7 +329,7 @@ function DashboardHome() {
       detail:
         connection.roles && connection.roles.length > 0
           ? `${connection.roles.length} server role(s) synced`
-          : "Latest bot record synced",
+          : "Community profile synced",
       dateLabel: formatFirestoreDate(connection.botSyncedAt),
       sortMs: toSortMillis(connection.botSyncedAt),
     });
@@ -350,7 +358,7 @@ function DashboardHome() {
             </p>
             <p className="mt-1 text-sm text-zinc-200">
               Verify <span className="font-semibold text-foreground">{user.email}</span> to enable
-              Discord linking, Paystack VIP / FC checkouts, and badge synchronization.
+              Discord linking, VIP &amp; FC store checkouts, and badge synchronization.
             </p>
           </div>
           <div className="flex shrink-0 flex-wrap gap-2">
@@ -706,7 +714,7 @@ function DashboardHome() {
                 Game Top-up
               </h3>
               <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                8 official FC packs via Paystack.
+                8 official Free City Cash packs.
               </p>
             </div>
           </Link>
@@ -793,6 +801,28 @@ function DashboardHome() {
 
           {isAdmin && (
             <Link
+              to="/admin"
+              className="glass-gold group flex min-h-[124px] flex-col justify-between rounded-2xl p-5 transition-all duration-300 hover:-translate-y-1 hover:border-gold/85"
+            >
+              <div className="flex items-center justify-between">
+                <span className="flex h-10 w-10 items-center justify-center rounded-xl border border-gold/50 bg-gold/20 text-gold">
+                  <ShieldCheck className="h-5 w-5" />
+                </span>
+                <ArrowUpRight className="h-4 w-4 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-gold" />
+              </div>
+              <div className="mt-4">
+                <h3 className="font-display text-xl font-extrabold uppercase tracking-wide text-foreground">
+                  Control Center
+                </h3>
+                <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                  Members, Citizens, Moderation &amp; Refunds.
+                </p>
+              </div>
+            </Link>
+          )}
+
+          {isAdmin && (
+            <Link
               to="/dashboard/admin-orders"
               className="glass-gold group flex min-h-[124px] flex-col justify-between rounded-2xl p-5 transition-all duration-300 hover:-translate-y-1 hover:border-gold/85"
             >
@@ -837,33 +867,33 @@ function DashboardHome() {
         </div>
       </div>
 
-      {/* 5. Server Status & Latest Updates */}
+      {/* 5. Account Status & Latest Updates */}
       <div className="grid gap-4 lg:grid-cols-2">
         <div className="glass-obsidian rounded-3xl border border-white/12 p-6">
           <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-4">
             <h2 className="flex items-center gap-2.5 font-display text-2xl font-extrabold uppercase tracking-wide">
-              <Radio className="h-5 w-5 text-electric" /> Server Status &amp; Bot Sync
+              <Radio className="h-5 w-5 text-electric" /> Account &amp; Profile Status
             </h2>
             <span className="text-xs font-bold uppercase tracking-[0.16em] text-electric">
-              {connection?.botSyncStatus === "synced" ? "Bot Synced" : "Portal Active"}
+              {connection?.botSyncStatus === "synced" ? "Synced" : "Active"}
             </span>
           </div>
           <dl className="mt-4 space-y-3 text-sm">
             <div className="flex items-center justify-between gap-4 rounded-xl border border-white/10 bg-white/[0.02] px-4 py-3">
-              <dt className="text-muted-foreground">Citizen Auth &amp; Firestore</dt>
-              <dd className="font-semibold text-emerald-400">Operational</dd>
+              <dt className="text-muted-foreground">Account Security</dt>
+              <dd className="font-semibold text-emerald-400">Active</dd>
             </div>
             <div className="flex items-center justify-between gap-4 rounded-xl border border-white/10 bg-white/[0.02] px-4 py-3">
-              <dt className="text-muted-foreground">Paystack Checkout &amp; Verify API</dt>
-              <dd className="font-semibold text-electric">Enabled</dd>
+              <dt className="text-muted-foreground">Store &amp; VIP Checkout</dt>
+              <dd className="font-semibold text-electric">Available</dd>
             </div>
             <div className="flex items-center justify-between gap-4 rounded-xl border border-white/10 bg-white/[0.02] px-4 py-3">
-              <dt className="text-muted-foreground">Railway Discord Bot Record</dt>
+              <dt className="text-muted-foreground">Community Profile Sync</dt>
               <dd className="font-semibold text-foreground">
                 {connection?.botSyncStatus === "synced"
                   ? `Synced (${formatFirestoreDate(connection.botSyncedAt)})`
                   : connection
-                    ? "Pending bot sync"
+                    ? "Connected"
                     : "Link Discord to sync"}
               </dd>
             </div>

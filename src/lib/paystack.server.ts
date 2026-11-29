@@ -1016,8 +1016,7 @@ export async function initiatePaystackTopUp(params: {
     return {
       ok: false,
       status: 503,
-      message:
-        "Paystack merchant credentials (PAYSTACK_SECRET_KEY) are not configured on the server yet.",
+      message: "Store checkout is temporarily unavailable. Please try again shortly.",
     };
   }
 
@@ -1025,9 +1024,7 @@ export async function initiatePaystackTopUp(params: {
     return {
       ok: false,
       status: 400,
-      message:
-        env.keyFormatWarning ||
-        "PAYSTACK_SECRET_KEY starts with pk_ (Public Key). Set your sk_test_... or sk_live_... Secret Key.",
+      message: "Store checkout is temporarily unavailable. Please try again shortly.",
     };
   }
 
@@ -1184,10 +1181,10 @@ export async function initiatePaystackTopUp(params: {
 
   if (!paystackRes.ok || !body.status || !body.data?.access_code || !body.data?.authorization_url) {
     const rawMsg =
-      body.message || `Paystack rejected transaction initiation (${paystackRes.status}).`;
+      body.message || `Payment provider could not start checkout (${paystackRes.status}).`;
     const isCurrencyRejection = /currency/i.test(rawMsg);
     const friendlyMsg = isCurrencyRejection
-      ? `Paystack rejected currency ${pkg.currency}: ${rawMsg}. Enable ${pkg.currency} on your Paystack account or switch PAYSTACK_CURRENCY in Settings.`
+      ? `The ${pkg.currency} currency option is temporarily unavailable for checkout. Please contact Free City support.`
       : rawMsg;
     return {
       ok: false,
@@ -2678,4 +2675,200 @@ export async function listAdminTopUpAuditLogs(limit = 60): Promise<TopUpAuditLog
   return Array.from(byId.values())
     .sort((a, b) => Date.parse(b.performedAt) - Date.parse(a.performedAt))
     .slice(0, limit);
+}
+
+export async function listAllAdminPaymentTransactions(limit = 150): Promise<{
+  transactions: PaymentTransactionSummary[];
+  receiptsByRef: Record<string, PaymentReceiptRecord>;
+}> {
+  const adminReady = await isFirestoreAdminConfigured();
+  let dbTxs: PaymentTransactionSummary[] = [];
+  let dbReceipts: PaymentReceiptRecord[] = [];
+  const listDocsFn = adminReady
+    ? getOptionalFirebaseAdminFn<
+        <T extends Record<string, unknown>>(collection: string, maxResults?: number) => Promise<T[]>
+      >("firestoreListDocs")
+    : null;
+  if (adminReady && listDocsFn) {
+    [dbTxs, dbReceipts] = await Promise.all([
+      listDocsFn<PaymentTransactionSummary>("paymentTransactions", limit).catch(() => []),
+      listDocsFn<PaymentReceiptRecord>("paymentReceipts", limit).catch(() => []),
+    ]);
+  }
+  const txMap = new Map<string, PaymentTransactionSummary>();
+  for (const row of dbTxs) {
+    if (row.reference) txMap.set(row.reference, row);
+  }
+  for (const [ref, mem] of runtimeTransactions.entries()) {
+    txMap.set(ref, structuredClone(mem));
+  }
+  const receiptsByRef: Record<string, PaymentReceiptRecord> = {};
+  for (const r of dbReceipts) {
+    if (r.paymentReference) receiptsByRef[r.paymentReference] = r;
+  }
+  for (const [ref, mem] of runtimePaymentReceipts.entries()) {
+    receiptsByRef[ref] = structuredClone(mem);
+  }
+
+  return {
+    transactions: Array.from(txMap.values())
+      .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
+      .slice(0, limit),
+    receiptsByRef,
+  };
+}
+
+export async function initiatePaystackRefund(params: {
+  paymentReference: string;
+  amountMinor?: number;
+  reason: string;
+  adminUid: string;
+  adminEmail: string;
+  fetchImpl?: typeof fetch;
+}): Promise<
+  | { ok: true; transaction: PaymentTransactionSummary; providerMessage: string }
+  | { ok: false; status: number; message: string }
+> {
+  const reference = params.paymentReference.trim();
+  if (!REFERENCE_REGEX.test(reference)) {
+    return { ok: false, status: 400, message: "Invalid payment reference format." };
+  }
+  const cleanReason = params.reason.trim().slice(0, 300);
+  if (cleanReason.length < 4) {
+    return { ok: false, status: 400, message: "Provide a clear reason for issuing a refund." };
+  }
+
+  const { env, adminConfigured } = await resolveEffectivePaystackConfig();
+  const tx = await readTransactionDoc(reference, adminConfigured);
+  if (!tx) {
+    return { ok: false, status: 404, message: "Verified payment transaction was not found." };
+  }
+  if (tx.status === "refunded") {
+    return { ok: false, status: 409, message: "This transaction has already been refunded." };
+  }
+  if (tx.status !== "successful") {
+    return {
+      ok: false,
+      status: 400,
+      message: `Cannot refund transaction with status "${tx.status}". Only successful Paystack payments can be refunded.`,
+    };
+  }
+  if (
+    typeof params.amountMinor === "number" &&
+    (!Number.isFinite(params.amountMinor) ||
+      params.amountMinor <= 0 ||
+      params.amountMinor > tx.amountMinor)
+  ) {
+    return {
+      ok: false,
+      status: 400,
+      message: "Refund amount must be greater than zero and cannot exceed the paid amount.",
+    };
+  }
+  if (!env.configured) {
+    return {
+      ok: false,
+      status: 503,
+      message:
+        "Paystack Secret Key is not configured on the server; real refunds require a verified Paystack API connection.",
+    };
+  }
+
+  const fetchFn = params.fetchImpl ?? fetch;
+  let providerMessage = "Paystack refund initiated.";
+  try {
+    const res = await fetchFn(`${PAYSTACK_API_BASE}/refund`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${env.secretKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        transaction: reference,
+        ...(typeof params.amountMinor === "number" ? { amount: params.amountMinor } : {}),
+        merchant_note: `${cleanReason} (Issued by ${params.adminEmail})`,
+      }),
+      signal: AbortSignal.timeout(12_000),
+    });
+    const body = (await res.json().catch(() => ({}))) as {
+      status?: boolean;
+      message?: string;
+    };
+    if (!res.ok || !body.status) {
+      return {
+        ok: false,
+        status: res.status >= 400 && res.status < 500 ? 400 : 502,
+        message: body.message || `Paystack rejected refund request (HTTP ${res.status}).`,
+      };
+    }
+    if (body.message) providerMessage = body.message;
+  } catch (err) {
+    return {
+      ok: false,
+      status: 502,
+      message:
+        err instanceof Error
+          ? `Paystack refund API unreachable: ${err.message}`
+          : "Paystack refund request failed.",
+    };
+  }
+
+  const nowIso = new Date().toISOString();
+  const updatedTx: PaymentTransactionSummary = {
+    ...tx,
+    status: "refunded",
+    deliveryStatus: "not_applicable",
+    orderDeliveryStatus: "Refunded",
+    refundedAt: nowIso,
+    updatedAt: nowIso,
+  };
+  await writeTransactionDoc(reference, updatedTx, adminConfigured);
+
+  const orderId = tx.orderId || `ORD-${reference}`;
+  const [existingOrder, existingReceipt] = await Promise.all([
+    readDeliveryOrderDoc(orderId, adminConfigured),
+    readReceiptDoc(reference, adminConfigured),
+  ]);
+  if (existingOrder) {
+    await writeDeliveryOrderDoc(
+      orderId,
+      {
+        ...existingOrder,
+        paymentStatus: "refunded",
+        deliveryStatus: "Refunded",
+        refundedAt: nowIso,
+        refundReason: cleanReason,
+        updatedAt: nowIso,
+      },
+      adminConfigured,
+    );
+  }
+  if (existingReceipt) {
+    await writeReceiptDoc(
+      reference,
+      {
+        ...existingReceipt,
+        paymentStatus: "REFUNDED",
+        deliveryStatus: "Refunded",
+        updatedAt: nowIso,
+      },
+      adminConfigured,
+    );
+  }
+  await appendTopUpAuditLog(
+    {
+      action: "order_refunded",
+      actorUid: params.adminUid,
+      actorEmail: params.adminEmail,
+      actorRole: "admin",
+      paymentReference: reference,
+      orderId,
+      freeCityPlayerId: tx.freeCityPlayerId,
+      discordUserId: tx.discordUserId,
+      summary: `Admin ${params.adminEmail} initiated Paystack refund for ${reference}: ${cleanReason}`,
+    },
+    adminConfigured,
+  );
+
+  return { ok: true, transaction: updatedTx, providerMessage };
 }

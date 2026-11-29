@@ -55,11 +55,19 @@ const METHOD_LABELS: Record<ActivePaymentMethodId, { title: string; description:
   },
 };
 
-export function AdminPaystackControlsCard({ user }: { user: User }) {
+export function AdminPaystackControlsCard({
+  user,
+  apiBase = "/api/payments/admin",
+}: {
+  user: User;
+  apiBase?: string;
+}) {
   const queryClient = useQueryClient();
+  const settingsUrl = `${apiBase}/settings`;
+  const testUrl = `${apiBase}/test`;
   const settingsQuery = useQuery({
-    queryKey: ["admin-paystack-settings", user.uid],
-    queryFn: () => fetchAdminPaystackSettings(user),
+    queryKey: ["admin-paystack-settings", user.uid, settingsUrl],
+    queryFn: () => fetchAdminPaystackSettings(user, settingsUrl),
   });
 
   const [currency, setCurrency] = useState<SupportedCurrency>("NGN");
@@ -107,16 +115,21 @@ export function AdminPaystackControlsCard({ user }: { user: User }) {
     setSaving(true);
     setTestResult(null);
     try {
-      const updated = await updateAdminPaystackSettingsClient(user, {
-        currency,
-        enabledMethods,
-        callbackUrlOverride: callbackUrlOverride.trim() || null,
-        paystackMerchantId: paystackMerchantId.trim(),
-        googlePayMerchantId: googlePayMerchantId.trim(),
-        googlePayEnvironment,
-        ...(secretKeyInput.trim() ? { secretKey: secretKeyInput.trim() } : {}),
-        ...(publicKeyInput.trim() ? { publicKey: publicKeyInput.trim() } : {}),
-      });
+      const updated = await updateAdminPaystackSettingsClient(
+        user,
+        {
+          currency,
+          enabledMethods,
+          callbackUrlOverride: callbackUrlOverride.trim() || null,
+          paystackMerchantId: paystackMerchantId.trim(),
+          googlePayMerchantId: googlePayMerchantId.trim(),
+          googlePayEnvironment,
+          ...(secretKeyInput.trim() ? { secretKey: secretKeyInput.trim() } : {}),
+          ...(publicKeyInput.trim() ? { publicKey: publicKeyInput.trim() } : {}),
+        },
+        settingsUrl,
+      );
+      queryClient.setQueryData(["admin-paystack-settings", user.uid, settingsUrl], updated);
       queryClient.setQueryData(["admin-paystack-settings", user.uid], updated);
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["payments-config", user.uid] }),
@@ -138,7 +151,9 @@ export function AdminPaystackControlsCard({ user }: { user: User }) {
       const updated = await updateAdminPaystackSettingsClient(
         user,
         which === "secret" ? { clearStoredSecretKey: true } : { clearStoredPublicKey: true },
+        settingsUrl,
       );
+      queryClient.setQueryData(["admin-paystack-settings", user.uid, settingsUrl], updated);
       queryClient.setQueryData(["admin-paystack-settings", user.uid], updated);
       await queryClient.invalidateQueries({ queryKey: ["payments-config", user.uid] });
       toast.success("Stored Paystack key override cleared.");
@@ -152,7 +167,7 @@ export function AdminPaystackControlsCard({ user }: { user: User }) {
   async function handleTestConnection() {
     setTesting(true);
     try {
-      const res = await testAdminPaystackConnectionClient(user);
+      const res = await testAdminPaystackConnectionClient(user, testUrl);
       setTestResult(res);
       if (res.ok) {
         toast.success(res.message);
@@ -410,8 +425,8 @@ export function AdminPaystackControlsCard({ user }: { user: User }) {
                   · Storage:{" "}
                   <strong className="text-foreground">
                     {data.persistenceMode === "firestore"
-                      ? "Firestore Admin"
-                      : "Server Memory + Secrets"}
+                      ? "Encrypted Server Vault"
+                      : "Server Runtime"}
                   </strong>
                 </span>
               </div>

@@ -232,6 +232,15 @@ const ISO_TIMESTAMP_FIELDS = new Set([
   "assignedAt",
   "performedAt",
   "issuedAt",
+  "appointedAt",
+  "lastLoginAt",
+  "suspendedUntil",
+  "reviewedAt",
+  "resolvedAt",
+  "sentAt",
+  "citizenVerifiedAt",
+  "lastActiveAt",
+  "amendedAt",
 ]);
 
 function encodeValue(key: string, value: unknown): FirestoreValue | undefined {
@@ -522,6 +531,14 @@ export async function isServerAuthorizedAdmin(
   if (isServerDesignatedOwner(user)) return true;
   if (!(await isFirestoreAdminConfigured())) return false;
   try {
+    const rosterDoc = await firestoreGetDoc<{ role?: unknown; status?: unknown }>(
+      "adminRoster",
+      user.uid,
+    );
+    if (rosterDoc) {
+      if (rosterDoc.status !== "active") return false;
+      return rosterDoc.role === "founder" || rosterDoc.role === "head_administrator";
+    }
     const adminDoc = await firestoreGetDoc<{ email?: unknown }>("admins", user.uid);
     if (adminDoc) return true;
     const profileDoc = await firestoreGetDoc<{ role?: unknown }>("users", user.uid);

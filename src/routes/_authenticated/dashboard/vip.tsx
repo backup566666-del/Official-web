@@ -321,7 +321,7 @@ function VipTitansPage() {
       if (result.botSyncStatus === "synced") {
         toast.success("VIP subscription and Discord account status refreshed.");
       } else {
-        toast.info(result.message || "Free City bot sync is pending configuration.");
+        toast.info("Discord and VIP status refreshed.");
       }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not sync status right now.");
@@ -475,8 +475,7 @@ function VipTitansPage() {
               </h1>
               <p className="mt-4 max-w-xl text-sm leading-relaxed text-zinc-200 sm:text-base">
                 Monthly Free City VIP Titans packages priced in Nigerian Naira. Subscriptions
-                activate strictly after server-verified Paystack checkout or synced Free City Bot
-                records.
+                activate automatically after checkout.
               </p>
             </div>
 
@@ -534,8 +533,8 @@ function VipTitansPage() {
                   </span>
                   <span className="text-xs font-semibold text-muted-foreground">
                     {memberVipState.source === "paystack_verified"
-                      ? "Verified via Paystack"
-                      : "Synced via Free City Bot"}
+                      ? "Active Subscription"
+                      : "Synced Member Perks"}
                   </span>
                 </div>
 
@@ -568,8 +567,8 @@ function VipTitansPage() {
 
                 {memberVipState.inGameDeliveryStatus === "awaiting_game_ledger" && (
                   <p className="text-xs text-muted-foreground">
-                    Website VIP membership is active. In-game perk delivery awaits an authorized
-                    Free City game server delivery integration.
+                    Your VIP membership is active; in-game perks are queued for delivery within 24
+                    hours.
                   </p>
                 )}
               </div>
@@ -675,22 +674,9 @@ function VipTitansPage() {
               </div>
               <div>
                 <dt className="text-[11px] font-bold uppercase tracking-[0.18em] text-muted-foreground">
-                  Paystack Gateway
+                  Billing Cycle
                 </dt>
-                <dd
-                  className={cn(
-                    "mt-1 text-sm font-semibold",
-                    paymentConfig?.providerConfigured ? "text-electric" : "text-amber-300",
-                  )}
-                >
-                  {isVerified && paymentConfigQuery.isPending
-                    ? "Checking…"
-                    : paymentConfig?.providerConfigured
-                      ? paymentConfig.isTestMode
-                        ? "Configured (Test Mode)"
-                        : "Live Production Ready"
-                      : "Awaiting Server Keys"}
-                </dd>
+                <dd className="mt-1 text-sm font-semibold text-electric">Monthly</dd>
               </div>
             </dl>
           )}
@@ -708,8 +694,8 @@ function VipTitansPage() {
               Choose Your VIP Titans Package
             </h2>
             <p className="mt-1.5 max-w-2xl text-sm text-muted-foreground">
-              All four monthly plans include exact Free City Titans allocations enforced server-side
-              in {currency === "NGN" ? "Nigerian Naira (NGN)" : currency}.
+              All four monthly plans include official Free City Titans allocations priced in{" "}
+              {currency === "NGN" ? "Nigerian Naira (NGN)" : currency}.
             </p>
           </div>
           <p className="text-xs font-semibold text-muted-foreground tabular-nums">
@@ -946,11 +932,11 @@ function VipTitansPage() {
           <div className="rounded-2xl border border-glass-border p-4">
             <h3 className="flex items-center gap-2 font-display text-lg font-extrabold uppercase tracking-wide text-foreground">
               <ShieldCheck className="h-4 w-4 text-electric" />
-              Server-Verified Paystack
+              Protected Billing
             </h3>
             <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
-              Payments run via Paystack Checkout (Card, Bank, and Google Pay when eligible) and only
-              activate VIP status after Paystack Verify API or HMAC-SHA512 webhook checks.
+              Payments run via secure checkout (Card, Bank Transfer, and Google Pay when eligible)
+              and activate your VIP status automatically after payment confirmation.
             </p>
           </div>
           <div className="rounded-2xl border border-glass-border p-4">
@@ -966,11 +952,11 @@ function VipTitansPage() {
           <div className="rounded-2xl border border-glass-border p-4">
             <h3 className="flex items-center gap-2 font-display text-lg font-extrabold uppercase tracking-wide text-foreground">
               <Sparkles className="h-4 w-4 text-purple-300" />
-              In-Game Asset Delivery
+              24-Hour In-Game Delivery
             </h3>
             <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
-              In-game assets are not auto-credited until an authorized Free City game delivery API
-              integration is connected. Verified payment receipts remain logged in your register.
+              In-game VIP assets are fulfilled within 24 hours by our delivery team. Verified
+              payment receipts remain saved in your register.
             </p>
           </div>
         </div>
@@ -984,7 +970,7 @@ function VipTitansPage() {
               <ReceiptText className="h-6 w-6 text-amber-300" /> VIP Subscription Payment Register
             </h2>
             <p className="mt-1 text-sm text-muted-foreground">
-              Server-tracked VIP Titans checkout references, status, and renewal records.
+              Your VIP Titans checkout references, status, and renewal records.
             </p>
           </div>
           <div className="flex flex-wrap gap-2.5">

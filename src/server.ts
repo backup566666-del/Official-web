@@ -2,6 +2,7 @@ import "./lib/error-capture";
 
 import { consumeLastCapturedError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
+import { handleAdminApiRequest } from "./lib/admin-api.server";
 import { handleAiApiRequest } from "./lib/ai-api.server";
 import { handleBadgesApiRequest } from "./lib/badges-api.server";
 import { handleIntegrationApiRequest } from "./lib/discord-api.server";
@@ -65,6 +66,9 @@ export default {
 
       const aiResponse = await handleAiApiRequest(request);
       if (aiResponse) return aiResponse;
+
+      const adminResponse = await handleAdminApiRequest(request);
+      if (adminResponse) return adminResponse;
 
       const handler = await getServerEntry();
       const response = await handler.fetch(request, env, ctx);

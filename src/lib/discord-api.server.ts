@@ -14,12 +14,27 @@ import {
   issueOAuthState,
   syncMemberDiscordAndBot,
 } from "./discord.server";
+import * as firebaseAdmin from "./firebase-admin.server";
 import {
   isFirestoreAdminConfigured,
-  isServerAuthorizedAdmin,
   verifyFirebaseIdToken,
 } from "./firebase-admin.server";
 import { probeRailwayBotHealth, railwayBotEnv } from "./freecity-bot.server";
+
+function isDesignatedTechnicalOperator(user: {
+  uid: string;
+  email: string;
+  emailVerified: boolean;
+}): boolean {
+  if (typeof firebaseAdmin.isServerDesignatedOwner === "function") {
+    return firebaseAdmin.isServerDesignatedOwner(user);
+  }
+  return (
+    user.emailVerified &&
+    user.uid === "dmwcA0f3bcZ7IAGIYgc9rpKmWi72" &&
+    user.email.trim().toLowerCase() === "michalmark496@gmail.com"
+  );
+}
 
 function jsonResponse(payload: unknown, status = 200): Response {
   return new Response(JSON.stringify(payload), {
@@ -159,11 +174,11 @@ export async function handleIntegrationApiRequest(request: Request): Promise<Res
   }
 
   try {
-    // Admin-only non-secret server configuration & Railway API health status
+    // Designated technical operator infrastructure status probe
     if (path === "/api/integration/status" && request.method === "GET") {
-      if (!(await isServerAuthorizedAdmin(user))) {
+      if (!isDesignatedTechnicalOperator(user)) {
         return jsonResponse(
-          { error: "Admin access is required to inspect integration status." },
+          { error: "Infrastructure status is restricted to the technical operator." },
           403,
         );
       }
@@ -181,8 +196,8 @@ export async function handleIntegrationApiRequest(request: Request): Promise<Res
             reachable: null,
             statusCode: null,
             message: railway.configured
-              ? "Server-side API key is configured. Click Test Connection to verify /health."
-              : "FREE_CITY_BOT_API_URL and FREE_CITY_BOT_API_KEY are not set on the server yet.",
+              ? "Community sync service configured."
+              : "Community sync service is not configured.",
           };
 
       return jsonResponse({
@@ -201,7 +216,7 @@ export async function handleIntegrationApiRequest(request: Request): Promise<Res
       const discord = discordEnv();
       if (!discord.oauthConfigured) {
         return jsonResponse(
-          { error: "Discord OAuth credentials are not configured on the server yet." },
+          { error: "Discord linking is temporarily unavailable. Please try again later." },
           503,
         );
       }
@@ -271,7 +286,7 @@ export async function handleIntegrationApiRequest(request: Request): Promise<Res
   } catch (err) {
     console.error("Integration API error:", err);
     return jsonResponse(
-      { error: err instanceof Error ? err.message : "Integration request failed." },
+      { error: "Request could not be completed right now. Please try again shortly." },
       500,
     );
   }

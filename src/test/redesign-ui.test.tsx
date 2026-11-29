@@ -37,12 +37,14 @@ vi.mock("firebase/auth", () => ({
   browserLocalPersistence: {},
   browserSessionPersistence: {},
   createUserWithEmailAndPassword: vi.fn(),
+  getRedirectResult: vi.fn().mockResolvedValue(null),
   onAuthStateChanged: vi.fn(() => vi.fn()),
   sendEmailVerification: vi.fn(),
   sendPasswordResetEmail: vi.fn(),
   setPersistence: vi.fn().mockResolvedValue(undefined),
   signInWithEmailAndPassword: vi.fn(),
   signInWithPopup: vi.fn(),
+  signInWithRedirect: vi.fn().mockResolvedValue(undefined),
   updateProfile: vi.fn(),
 }));
 
@@ -209,5 +211,32 @@ describe("Free City Latest Redesign UI & Mobile Browser Guarantees", () => {
     // About Me & Free City Unique ID are visible
     expect(screen.getByText(/chief pilot in downtown free city/i)).toBeInTheDocument();
     expect(screen.getByText("fc-uid-999")).toBeInTheDocument();
+  });
+
+  it("shows exact domain with Copy button on auth/unauthorized-domain and recovery actions on auth/popup-blocked", async () => {
+    const { signInWithPopup, signInWithRedirect } = await import("firebase/auth");
+    const mockPopup = vi.mocked(signInWithPopup);
+    const mockRedirect = vi.mocked(signInWithRedirect);
+    const Login = LoginRoute.options.component!;
+
+    mockPopup.mockRejectedValueOnce({ code: "auth/unauthorized-domain" });
+    render(<Login />);
+
+    fireEvent.click(screen.getByRole("button", { name: /continue with google/i }));
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /copy domain/i })).toBeInTheDocument();
+    });
+
+    mockPopup.mockRejectedValueOnce({ code: "auth/popup-blocked" });
+    fireEvent.click(screen.getByRole("button", { name: /continue with google/i }));
+    await waitFor(() => {
+      expect(screen.getByRole("link", { name: /open portal in new tab/i })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /try redirect sign-in/i })).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /try redirect sign-in/i }));
+    await waitFor(() => {
+      expect(mockRedirect).toHaveBeenCalledTimes(1);
+    });
   });
 });

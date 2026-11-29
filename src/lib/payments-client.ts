@@ -157,18 +157,23 @@ export async function fetchMemberOrdersAndReceipts(user: User): Promise<{
 export async function fetchReceiptByReference(
   user: User,
   reference: string,
+  pathPrefix = "/api/payments/receipts",
 ): Promise<PaymentReceiptRecord> {
   const res = await authedJsonRequest<{ ok: true; receipt: PaymentReceiptRecord }>(
     user,
-    `/api/payments/receipts/${encodeURIComponent(reference)}`,
+    `${pathPrefix}/${encodeURIComponent(reference)}`,
     { method: "GET" },
   );
   return res.receipt;
 }
 
-export async function downloadReceiptPdfClient(user: User, reference: string): Promise<void> {
+export async function downloadReceiptPdfClient(
+  user: User,
+  reference: string,
+  pathPrefix = "/api/payments/receipts",
+): Promise<void> {
   const idToken = await user.getIdToken();
-  const res = await fetch(`/api/payments/receipts/${encodeURIComponent(reference)}/pdf`, {
+  const res = await fetch(`${pathPrefix}/${encodeURIComponent(reference)}/pdf`, {
     method: "GET",
     headers: { Authorization: `Bearer ${idToken}` },
   });
@@ -301,8 +306,9 @@ export type AdminPaystackSettingsClientView = {
 
 export async function fetchAdminPaystackSettings(
   user: User,
+  settingsUrl = "/api/payments/admin/settings",
 ): Promise<AdminPaystackSettingsClientView> {
-  return authedJsonRequest<AdminPaystackSettingsClientView>(user, "/api/payments/admin/settings", {
+  return authedJsonRequest<AdminPaystackSettingsClientView>(user, settingsUrl, {
     method: "GET",
   });
 }
@@ -323,8 +329,9 @@ export type UpdateAdminPaystackSettingsPayload = {
 export async function updateAdminPaystackSettingsClient(
   user: User,
   payload: UpdateAdminPaystackSettingsPayload,
+  settingsUrl = "/api/payments/admin/settings",
 ): Promise<AdminPaystackSettingsClientView> {
-  return authedJsonRequest<AdminPaystackSettingsClientView>(user, "/api/payments/admin/settings", {
+  return authedJsonRequest<AdminPaystackSettingsClientView>(user, settingsUrl, {
     method: "POST",
     body: JSON.stringify(payload),
   });
@@ -340,9 +347,10 @@ export type AdminPaystackTestResponse = {
 
 export async function testAdminPaystackConnectionClient(
   user: User,
+  testUrl = "/api/payments/admin/test",
 ): Promise<AdminPaystackTestResponse> {
   const idToken = await user.getIdToken();
-  const res = await fetch("/api/payments/admin/test", {
+  const res = await fetch(testUrl, {
     method: "POST",
     headers: { Authorization: `Bearer ${idToken}` },
   });

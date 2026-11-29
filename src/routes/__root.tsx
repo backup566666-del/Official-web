@@ -206,7 +206,10 @@ function RootComponent() {
   const previousUidRef = useRef<string | null | undefined>(undefined);
   const isDashboardRoute = useRouterState({
     select: (state) =>
-      state.location.pathname === "/dashboard" || state.location.pathname.startsWith("/dashboard/"),
+      state.location.pathname === "/dashboard" ||
+      state.location.pathname.startsWith("/dashboard/") ||
+      state.location.pathname === "/admin" ||
+      state.location.pathname.startsWith("/admin/"),
   });
 
   // One app-wide listener: refresh route guards and data when the signed-in identity changes.

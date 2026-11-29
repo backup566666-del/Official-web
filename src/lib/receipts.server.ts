@@ -318,7 +318,7 @@ export async function sendReceiptEmail(
   return {
     ok: false,
     status: "pending_config",
-    error: "Server email transport (RESEND_API_KEY or EMAIL_WEBHOOK_URL) is not configured yet.",
+    error: "Email delivery is currently queued while mail transport is unavailable.",
   };
 }
 
@@ -479,6 +479,302 @@ export async function sendOrderDeliveredDiscordDm(
       embeds: [buildOrderDeliveredDiscordEmbed(order)],
     },
     fetchImpl,
+  );
+
+  if (res.ok) {
+    return { ok: true, status: "sent" };
+  }
+  return {
+    ok: false,
+    status:
+      res.status === "dm_disabled"
+        ? "dm_disabled"
+        : res.status === "not_configured"
+          ? "not_configured"
+          : "failed",
+    error: res.message,
+  };
+}
+
+export type OfficialEmailCredentials = {
+  gmailClientId?: string;
+  gmailClientSecret?: string;
+  gmailRefreshToken?: string;
+  gmailFromEmail?: string;
+  resendApiKey?: string;
+  webhookUrl?: string;
+  webhookSecret?: string;
+};
+
+export async function sendOfficialEmail(params: {
+  to: string;
+  subject: string;
+  html: string;
+  text: string;
+  credentials?: OfficialEmailCredentials;
+  fetchImpl?: typeof fetch;
+}): Promise<{
+  ok: boolean;
+  status: EmailDeliveryStatus;
+  transport: "gmail_api" | "resend" | "webhook" | "unconfigured";
+  error?: string;
+}> {
+  const fetchFn = params.fetchImpl ?? fetch;
+  const recipient = params.to.trim();
+  if (!recipient || !recipient.includes("@")) {
+    return {
+      ok: false,
+      status: "failed",
+      transport: "unconfigured",
+      error: "Recipient email address is missing or invalid.",
+    };
+  }
+
+  const creds = params.credentials ?? {};
+  const gmailClientId = (creds.gmailClientId ?? process.env["GMAIL_CLIENT_ID"] ?? "").trim();
+  const gmailClientSecret = (
+    creds.gmailClientSecret ??
+    process.env["GMAIL_CLIENT_SECRET"] ??
+    ""
+  ).trim();
+  const gmailRefreshToken = (
+    creds.gmailRefreshToken ??
+    process.env["GMAIL_REFRESH_TOKEN"] ??
+    ""
+  ).trim();
+  const gmailFromEmail = (
+    creds.gmailFromEmail ??
+    process.env["GMAIL_FROM_EMAIL"] ??
+    process.env["EMAIL_FROM"] ??
+    ""
+  ).trim();
+
+  if (gmailClientId && gmailClientSecret && gmailRefreshToken) {
+    try {
+      const tokenRes = await fetchFn("https://oauth2.googleapis.com/token", {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({
+          client_id: gmailClientId,
+          client_secret: gmailClientSecret,
+          refresh_token: gmailRefreshToken,
+          grant_type: "refresh_token",
+        }).toString(),
+        signal: AbortSignal.timeout(8000),
+      });
+      const tokenBody = (await tokenRes.json().catch(() => ({}))) as {
+        access_token?: string;
+        error_description?: string;
+        error?: string;
+      };
+      if (!tokenRes.ok || !tokenBody.access_token) {
+        return {
+          ok: false,
+          status: "failed",
+          transport: "gmail_api",
+          error:
+            tokenBody.error_description ||
+            tokenBody.error ||
+            `Gmail OAuth token refresh failed (HTTP ${tokenRes.status}).`,
+        };
+      }
+
+      const safeFrom = gmailFromEmail || "Free City Organization <noreply@freecity.org>";
+      const boundary = `fc_${Date.now().toString(36)}`;
+      const rfc822 = [
+        `From: ${safeFrom}`,
+        `To: ${recipient}`,
+        `Subject: ${params.subject.replace(/[\r\n]+/g, " ")}`,
+        "MIME-Version: 1.0",
+        `Content-Type: multipart/alternative; boundary="${boundary}"`,
+        "",
+        `--${boundary}`,
+        'Content-Type: text/plain; charset="UTF-8"',
+        "",
+        params.text,
+        "",
+        `--${boundary}`,
+        'Content-Type: text/html; charset="UTF-8"',
+        "",
+        params.html,
+        "",
+        `--${boundary}--`,
+      ].join("\r\n");
+
+      const encodedRaw = Buffer.from(rfc822, "utf8")
+        .toString("base64")
+        .replace(/\+/g, "-")
+        .replace(/\//g, "_")
+        .replace(/=+$/g, "");
+
+      const sendRes = await fetchFn(
+        "https://gmail.googleapis.com/gmail/v1/users/me/messages/send",
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${tokenBody.access_token}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ raw: encodedRaw }),
+          signal: AbortSignal.timeout(10000),
+        },
+      );
+      if (sendRes.ok) {
+        return { ok: true, status: "sent", transport: "gmail_api" };
+      }
+      const errText = await sendRes.text().catch(() => "");
+      return {
+        ok: false,
+        status: "failed",
+        transport: "gmail_api",
+        error: `Gmail API send failed [${sendRes.status}]${errText ? `: ${errText.slice(0, 140)}` : ""}`,
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        status: "failed",
+        transport: "gmail_api",
+        error: err instanceof Error ? err.message : "Gmail API request failed.",
+      };
+    }
+  }
+
+  const fromAddress =
+    gmailFromEmail ||
+    (process.env["EMAIL_FROM"] ?? "").trim() ||
+    "Free City Official <official@freecity.org>";
+  const resendApiKey = (creds.resendApiKey ?? process.env["RESEND_API_KEY"] ?? "").trim();
+
+  if (resendApiKey) {
+    try {
+      const res = await fetchFn("https://api.resend.com/emails", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${resendApiKey}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          from: fromAddress,
+          to: [recipient],
+          subject: params.subject,
+          html: params.html,
+          text: params.text,
+        }),
+        signal: AbortSignal.timeout(8000),
+      });
+      if (res.ok) {
+        return { ok: true, status: "sent", transport: "resend" };
+      }
+      const errBody = await res.text().catch(() => "");
+      return {
+        ok: false,
+        status: "failed",
+        transport: "resend",
+        error: `Resend returned HTTP ${res.status}${errBody ? `: ${errBody.slice(0, 160)}` : ""}`,
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        status: "failed",
+        transport: "resend",
+        error: err instanceof Error ? err.message : "Resend request failed.",
+      };
+    }
+  }
+
+  const webhookUrl = (creds.webhookUrl ?? process.env["EMAIL_WEBHOOK_URL"] ?? "").trim();
+  if (webhookUrl) {
+    try {
+      const webhookSecret = (
+        creds.webhookSecret ??
+        process.env["EMAIL_WEBHOOK_SECRET"] ??
+        ""
+      ).trim();
+      const res = await fetchFn(webhookUrl, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(webhookSecret ? { Authorization: `Bearer ${webhookSecret}` } : {}),
+        },
+        body: JSON.stringify({
+          from: fromAddress,
+          to: recipient,
+          subject: params.subject,
+          html: params.html,
+          text: params.text,
+        }),
+        signal: AbortSignal.timeout(8000),
+      });
+      if (res.ok) {
+        return { ok: true, status: "sent", transport: "webhook" };
+      }
+      return {
+        ok: false,
+        status: "failed",
+        transport: "webhook",
+        error: `Email webhook returned HTTP ${res.status}.`,
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        status: "failed",
+        transport: "webhook",
+        error: err instanceof Error ? err.message : "Email webhook request failed.",
+      };
+    }
+  }
+
+  return {
+    ok: false,
+    status: "pending_config",
+    transport: "unconfigured",
+    error: "Official email delivery service is not active yet.",
+  };
+}
+
+export async function sendDisciplinaryDiscordDm(params: {
+  discordUserId?: string | null;
+  actionLabel: string;
+  reason: string;
+  issuingAdminEmail: string;
+  durationHours?: number | null;
+  recordId: string;
+  fetchImpl?: typeof fetch;
+}): Promise<{ ok: boolean; status: DiscordDmDeliveryStatus; error?: string }> {
+  if (!params.discordUserId) {
+    return { ok: false, status: "not_linked", error: "Member has no linked Discord ID." };
+  }
+
+  const res = await sendFreeCityDiscordDm(
+    {
+      discordUserId: params.discordUserId,
+      embeds: [
+        {
+          title: `FREE CITY ADMINISTRATION NOTICE · ${params.actionLabel.toUpperCase()}`,
+          description:
+            "An official administrative disciplinary notice has been logged on your Free City account.",
+          color: 0xef4444,
+          fields: [
+            { name: "Action", value: params.actionLabel, inline: true },
+            { name: "Record ID", value: params.recordId, inline: true },
+            {
+              name: "Duration",
+              value: params.durationHours
+                ? `${params.durationHours} hours`
+                : "Standard / Permanent",
+              inline: true,
+            },
+            { name: "Reason", value: params.reason.slice(0, 400), inline: false },
+            { name: "Issued By", value: params.issuingAdminEmail, inline: true },
+          ],
+          footer: {
+            text: "Submit an appeal via the Free City Portal if you believe this was in error.",
+          },
+          timestamp: new Date().toISOString(),
+        },
+      ],
+    },
+    params.fetchImpl ?? fetch,
   );
 
   if (res.ok) {

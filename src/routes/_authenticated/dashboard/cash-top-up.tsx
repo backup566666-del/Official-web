@@ -58,10 +58,7 @@ function CashTopUpPage() {
       if (result.botSyncStatus === "synced") {
         toast.success("Account and Free City membership status refreshed.");
       } else {
-        toast.info(
-          result.message ||
-            "Discord status refreshed; Free City bot sync is pending configuration.",
-        );
+        toast.info("Discord status refreshed.");
       }
     } catch (err) {
       toast.error(
@@ -97,8 +94,8 @@ function CashTopUpPage() {
 
         <p className="mt-4 max-w-2xl text-sm leading-relaxed text-muted-foreground">
           Cash Top-up is kept separate from Game Top-up (FC Packs) so your character wallet and
-          store perks remain clearly organized. Live direct-cash bundles require dedicated in-game
-          treasury ledger wiring; verified Naira FC bundles are active on{" "}
+          store perks remain clearly organized. Direct cash bundles are coming soon; official
+          Naira FC bundles are active on{" "}
           <Link to="/dashboard/top-up" className="font-semibold text-gold hover:underline">
             Game Top-up
           </Link>
@@ -128,11 +125,9 @@ function CashTopUpPage() {
           </div>
           <div className="rounded-2xl border border-white/12 bg-white/[0.02] p-4 sm:col-span-2 lg:col-span-1">
             <dt className="text-xs font-bold uppercase tracking-[0.2em] text-muted-foreground">
-              Direct Wallet Ledger
+              Cash Vault Status
             </dt>
-            <dd className="mt-1.5 text-sm font-semibold text-foreground">
-              Awaiting direct treasury ledger API
-            </dd>
+            <dd className="mt-1.5 text-sm font-semibold text-foreground">Coming Soon</dd>
           </div>
         </dl>
 
@@ -230,11 +225,11 @@ function CashTopUpPage() {
             <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-5">
               <p className="font-display text-3xl font-black text-gradient-neon">02</p>
               <h3 className="mt-3 font-display text-lg font-extrabold uppercase tracking-wide text-foreground">
-                Paystack Ledger Required
+                Official Store Verified
               </h3>
               <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
-                No fake balances or synthetic cash numbers are ever generated; only server-verified
-                ledger transactions apply.
+                No unverified balances or synthetic cash numbers are ever generated; every
+                transaction is confirmed before any account credit applies.
               </p>
             </div>
             <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-5">
@@ -308,7 +303,7 @@ function CashTopUpPage() {
                   <p className="font-semibold text-foreground">Free City Server Membership</p>
                   <p className="text-xs text-muted-foreground">
                     {connection?.botSyncedAt
-                      ? `Last bot sync: ${formatFirestoreDate(connection.botSyncedAt)}`
+                      ? `Last synced: ${formatFirestoreDate(connection.botSyncedAt)}`
                       : isGuildMember
                         ? "Verified in Free City Discord"
                         : "Join the Free City Discord server and refresh your status"}

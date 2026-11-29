@@ -122,7 +122,7 @@ function extractGroundingSources(response: GenerateContentResponse): AiSourceLin
 }
 
 function mapGeminiApiError(err: unknown): { status: number; message: string } {
-  const raw = err instanceof Error ? err.message : String(err ?? "Gemini request failed.");
+  const raw = err instanceof Error ? err.message : String(err ?? "AI request failed.");
   const lower = raw.toLowerCase();
   if (
     lower.includes("api_key_invalid") ||
@@ -131,28 +131,26 @@ function mapGeminiApiError(err: unknown): { status: number; message: string } {
   ) {
     return {
       status: 502,
-      message:
-        "Gemini API credentials were rejected. Please ask the administrator to check the GEMINI_API_KEY configuration.",
+      message: "FREE CITY AI is currently unavailable. Please check back shortly.",
     };
   }
   if (lower.includes("resource_exhausted") || lower.includes("429")) {
     return {
       status: 429,
       message:
-        "AI quota is temporarily exhausted for the selected Gemini model. Please wait a moment or ask an administrator to adjust the model/billing tier.",
+        "FREE CITY AI is temporarily busy right now. Please wait a moment and try again.",
     };
   }
   if (lower.includes("not_found") || lower.includes("404")) {
     return {
       status: 502,
-      message:
-        "The configured Gemini model could not be reached. Please ask an administrator to select a supported Gemini model in Admin AI Controls.",
+      message: "FREE CITY AI is temporarily unavailable. Please try again shortly.",
     };
   }
   return {
     status: 502,
     message:
-      "FREE CITY AI could not reach the Gemini service right now. Please try again in a moment.",
+      "FREE CITY AI could not process your request right now. Please try again in a moment.",
   };
 }
 
@@ -198,8 +196,7 @@ export async function generateFreeCityAiReply(params: {
     return {
       ok: false,
       status: 503,
-      message:
-        "FREE CITY AI is awaiting a server-side Gemini API key (`GEMINI_API_KEY`). Ask the administrator to configure it in Admin AI Controls or server environment variables.",
+      message: "FREE CITY AI is currently unavailable. Please check back shortly.",
     };
   }
 

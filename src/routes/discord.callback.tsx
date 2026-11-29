@@ -142,7 +142,7 @@ function DiscordCallback() {
           message:
             result.botSyncStatus === "synced"
               ? "Your Discord account and Free City profile are now connected."
-              : "Your Discord account is connected. Bot progression sync will populate once the Railway API responds.",
+              : "Your Discord account is connected. Community progression will sync shortly.",
         });
         setTimeout(() => {
           if (active) navigate({ to: "/dashboard", replace: true });

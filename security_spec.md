@@ -12,6 +12,9 @@
 8. **Immutable Permanent Player Identities (`/playerIdentities/{userId}`)**: `FC-{DISCORD_USER_ID}` identities are readable only by the verified owner (`isOwner(userId)`) or admin (`isAdmin()`), never listable by regular members, and all client writes are blocked (`allow create, update, delete: if false;`).
 9. **Owner-Only Receipts & Delivery Orders (`/paymentReceipts/{reference}`, `/deliveryOrders/{orderId}`)**: Receipts and delivery orders are readable only by the verified owning member (`existing().userId == request.auth.uid`) or `isAdmin()`; all client writes are blocked (`if false`) so only server-verified Paystack flows and admin API routes can mutate status.
 10. **Server-Only Audit Logs & Atomic Counters (`/topUpAuditLogs/{logId}`, `/counters/{counterId}`)**: Completely inaccessible to client SDKs (`allow read, write: if false;`).
+11. **Server-Only Administration Governance & Roster (`/adminRoster/{userId}`, `/memberGovernance/{userId}`, `/disciplinaryRecords/{recordId}`, `/moderationReports/{reportId}`, `/adminRequests/{requestId}`, `/memberAdminNotes/{noteId}`, `/memberNotifications/{notificationId}`)**: Strictly inaccessible to direct Firestore client SDK reads/writes (`allow read, write: if false;`) and mutated/queried solely via `/api/admin/*` routes enforcing verified email + active appointment + server-side RBAC + anti-self-elevation + anti-self-approval.
+12. **Server-Only Email Transport Credentials & Templates (`/emailSecrets/{secretId}`, `/emailConfig/{configId}`, `/communicationTemplates/{templateId}`, `/communicationLogs/{commId}`)**: Completely locked against client SDK reads/writes (`allow read, write: if false;`); secrets never leave server handlers.
+13. **Immutable Administration Activity Logs (`/adminAuditLogs/{logId}`)**: Denied to client SDKs (`allow read, write: if false;`) and strictly read-only (`405 Method Not Allowed` on `POST`/`PUT`/`PATCH`/`DELETE`) over `/api/admin/audit-logs`.
 
 ## 2. The "Dirty Dozen" Attack Payloads (Must Return `PERMISSION_DENIED`)
 
@@ -30,3 +33,7 @@
 13. **Client Forgery of Permanent Player ID**: Member `u1` attempting to write or modify `/playerIdentities/u1` → Denied by `allow create, update, delete: if false`.
 14. **Client Receipt / Delivery Order Tampering**: Member `u1` attempting to mark `/deliveryOrders/o1` `Delivered` or forge `/paymentReceipts/FC-TXN-000001` → Denied by `allow create, update, delete: if false`.
 15. **Client Read/Write to Audit Logs or Sequence Counters**: Any client accessing `/topUpAuditLogs/*` or `/counters/*` → Denied by `allow read, write: if false`.
+16. **Client Admin Roster Self-Appointment or Citizen Verification Bypass**: Client SDK attempt to read/write `/adminRoster/u1` or set `citizenStatus: "verified_citizen"` in `/memberGovernance/u1` → Denied by `allow read, write: if false`.
+17. **Client Disciplinary / Moderation / Request Tampering**: Client SDK attempt to alter `/disciplinaryRecords/*`, `/moderationReports/*`, `/adminRequests/*`, `/memberAdminNotes/*`, or `/adminAuditLogs/*` → Denied by `allow read, write: if false`.
+18. **Client Read of Email Credentials**: Any client reading `/emailSecrets/credentials` or `/emailConfig/settings` → Denied by `allow read, write: if false`.
+

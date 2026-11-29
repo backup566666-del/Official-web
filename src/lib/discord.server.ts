@@ -557,7 +557,7 @@ export async function completeMemberDiscordLink(params: {
     return {
       ok: false,
       status: 503,
-      message: "Discord OAuth is not configured on the server yet.",
+      message: "Discord linking is temporarily unavailable. Please try again later.",
     };
   }
 

@@ -3,17 +3,20 @@ import {
   browserLocalPersistence,
   browserSessionPersistence,
   createUserWithEmailAndPassword,
+  getRedirectResult,
   onAuthStateChanged,
   sendEmailVerification,
   sendPasswordResetEmail,
   setPersistence,
   signInWithEmailAndPassword,
   signInWithPopup,
+  signInWithRedirect,
   updateProfile,
 } from "firebase/auth";
 import {
   ArrowRight,
   CheckCircle2,
+  ExternalLink,
   Eye,
   EyeOff,
   KeyRound,
@@ -23,7 +26,7 @@ import {
   Sparkles,
   UserRound,
 } from "lucide-react";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import chopperArtwork from "@/assets/images/freecity_hero_chopper_1795942595685.jpg";
 import freeCityEmblem from "@/assets/images/freecity_logo_emblem_1795942597308.jpg";
@@ -59,22 +62,44 @@ export const Route = createFileRoute("/login")({
   component: LoginPage,
 });
 
-function formatAuthError(err: unknown, providerHint: "google" | "discord" | "email" | "reset" = "email"): string {
+function getAuthErrorCode(err: unknown): string {
   if (err && typeof err === "object" && "code" in err) {
-    const code = String((err as { code: unknown }).code);
+    return String((err as { code: unknown }).code);
+  }
+  return "";
+}
+
+function formatAuthError(
+  err: unknown,
+  providerHint: "google" | "discord" | "email" | "reset" = "email",
+): string {
+  const code = getAuthErrorCode(err);
+  if (code) {
     switch (code) {
       case "auth/popup-closed-by-user":
       case "auth/cancelled-popup-request":
-        return "Sign-in popup was cancelled. Please try again.";
+        return "Sign-in popup was cancelled. Please try again, or open the portal in a new tab.";
       case "auth/popup-blocked":
-        return "Your browser blocked the sign-in popup. Allow popups for this site or open the portal in a full browser tab and try again.";
+        return "Your browser blocked the sign-in popup. Open the portal in a new tab or use Redirect Sign-In below.";
+      case "auth/internal-error":
+        return "Google sign-in popup could not complete inside this embedded window. Open the portal in a new tab or try Redirect Sign-In below.";
+      case "auth/web-storage-unsupported":
+        return "Browser storage is blocked in this embedded frame. Open the portal in a new browser tab to sign in.";
       case "auth/unauthorized-domain":
-        return "This domain is not authorized in Firebase Authentication yet. Add it under Firebase Console → Authentication → Settings → Authorized domains.";
+      case "auth/app-not-authorized":
+      case "auth/invalid-api-key":
+        return "Sign-in is temporarily unavailable from this address. Please open the official Free City portal or try again later.";
+      case "auth/account-exists-with-different-credential":
+        return "An account with this email already exists using a different sign-in method. Sign in with that method first.";
+      case "auth/user-disabled":
+        return "This account has been disabled. Please contact Free City support.";
+      case "auth/invalid-email":
+        return "Please enter a valid email address.";
       case "auth/operation-not-allowed":
         if (providerHint === "google" || providerHint === "discord") {
-          return "Google sign-in is not enabled yet in Firebase Authentication. Enable Google under Firebase Console → Authentication → Sign-in method.";
+          return "Google sign-in is temporarily unavailable. Please try another sign-in option or check back shortly.";
         }
-        return "Email/Password sign-in is not enabled yet in Firebase Authentication. Use Continue with Google above, or enable Email/Password under Firebase Console → Authentication → Sign-in method.";
+        return "Email sign-in is temporarily unavailable. Please try Continue with Google above.";
       case "auth/email-already-in-use":
         return "An account with this email already exists. Try signing in or use Forgot Password.";
       case "auth/invalid-credential":
@@ -110,6 +135,7 @@ function LoginPage() {
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
 
+  const signingInRef = useRef(false);
   const [busyProvider, setBusyProvider] = useState<"google" | "discord" | "email" | "reset" | null>(
     null,
   );
@@ -117,6 +143,13 @@ function LoginPage() {
   const [popupBlockedInFrame, setPopupBlockedInFrame] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [heroImgFailed, setHeroImgFailed] = useState(false);
+
+  const hasDiscordIntentInUrl = () => {
+    if (typeof window === "undefined") return false;
+    const hash = window.location.hash.replace(/^#/, "").toLowerCase();
+    const params = new URLSearchParams(window.location.search);
+    return hash === "discord" || params.get("intent")?.toLowerCase() === "discord";
+  };
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -135,25 +168,62 @@ function LoginPage() {
     }
   }, []);
 
-  // Already signed in: navigate straight to member dashboard.
+  // Keep Firebase Auth persistence synchronized with the "Remember me" toggle before click events.
+  useEffect(() => {
+    if (typeof setPersistence !== "function") return;
+    void setPersistence(
+      auth,
+      rememberMe ? browserLocalPersistence : browserSessionPersistence,
+    ).catch(() => {
+      // Non-blocking fallback when browser storage restricts persistence changes.
+    });
+  }, [rememberMe]);
+
+  // Complete any pending signInWithRedirect return flow and navigate already signed-in users.
   useEffect(() => {
     let active = true;
 
     const redirectToDashboard = () => {
-      if (discordIntent && typeof window !== "undefined") {
+      if ((discordIntent || hasDiscordIntentInUrl()) && typeof window !== "undefined") {
         window.sessionStorage.setItem(CONNECT_DISCORD_FLAG_KEY, "1");
       }
       navigate({ to: "/dashboard", replace: true });
     };
 
-    void auth.authStateReady().then(() => {
-      if (active && auth.currentUser) {
+    const handleRedirectAndSession = async () => {
+      if (typeof getRedirectResult === "function") {
+        try {
+          const result = await getRedirectResult(auth);
+          if (active && result?.user) {
+            signingInRef.current = true;
+            try {
+              await syncUserProfile(result.user);
+            } catch {
+              // Profile sync is retried inside the dashboard.
+            }
+            await router.invalidate();
+            if (active) {
+              redirectToDashboard();
+            }
+            return;
+          }
+        } catch (err) {
+          if (active) {
+            setError(formatAuthError(err, "google"));
+          }
+        }
+      }
+
+      await auth.authStateReady();
+      if (active && auth.currentUser && !signingInRef.current) {
         redirectToDashboard();
       }
-    });
+    };
+
+    void handleRedirectAndSession();
 
     const unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
-      if (active && firebaseUser) {
+      if (active && firebaseUser && !signingInRef.current) {
         redirectToDashboard();
       }
     });
@@ -162,7 +232,7 @@ function LoginPage() {
       active = false;
       unsubscribe();
     };
-  }, [discordIntent, navigate]);
+  }, [discordIntent, navigate, router]);
 
   async function applySessionPersistence() {
     try {
@@ -172,14 +242,31 @@ function LoginPage() {
     }
   }
 
+  function handleAuthFailure(err: unknown, providerKey: "google" | "discord" | "email" | "reset") {
+    const code = getAuthErrorCode(err);
+    const inIframe = typeof window !== "undefined" && window.self !== window.top;
+    if (
+      code === "auth/popup-blocked" ||
+      (inIframe &&
+        (code === "auth/internal-error" ||
+          code === "auth/web-storage-unsupported" ||
+          code === "auth/cancelled-popup-request" ||
+          code === "auth/popup-closed-by-user"))
+    ) {
+      setPopupBlockedInFrame(true);
+    }
+    setError(formatAuthError(err, providerKey));
+  }
+
   async function handleGoogle(connectDiscordAfter = false) {
     setError(null);
     setPopupBlockedInFrame(false);
     setStatusMessage(null);
     const providerKey = connectDiscordAfter ? "discord" : "google";
     setBusyProvider(providerKey);
+    signingInRef.current = true;
 
-    const wantsDiscord = connectDiscordAfter || discordIntent;
+    const wantsDiscord = connectDiscordAfter || discordIntent || hasDiscordIntentInUrl();
     if (wantsDiscord && typeof window !== "undefined") {
       window.sessionStorage.setItem(CONNECT_DISCORD_FLAG_KEY, "1");
     }
@@ -188,9 +275,6 @@ function LoginPage() {
       // Call signInWithPopup synchronously before any await so mobile and desktop browsers
       // preserve the user-gesture activation needed to open the OAuth popup.
       const credential = await signInWithPopup(auth, googleProvider);
-      if (!rememberMe) {
-        await applySessionPersistence();
-      }
       try {
         await syncUserProfile(credential.user);
       } catch {
@@ -199,20 +283,26 @@ function LoginPage() {
       await router.invalidate();
       navigate({ to: "/dashboard", replace: true });
     } catch (err) {
+      signingInRef.current = false;
       if (connectDiscordAfter && !discordIntent && typeof window !== "undefined") {
         window.sessionStorage.removeItem(CONNECT_DISCORD_FLAG_KEY);
       }
-      if (
-        err &&
-        typeof err === "object" &&
-        "code" in err &&
-        String((err as { code: unknown }).code) === "auth/popup-blocked" &&
-        typeof window !== "undefined" &&
-        window.self !== window.top
-      ) {
-        setPopupBlockedInFrame(true);
-      }
-      setError(formatAuthError(err, providerKey));
+      handleAuthFailure(err, providerKey);
+      setBusyProvider(null);
+    }
+  }
+
+  async function handleGoogleRedirect() {
+    setError(null);
+    setPopupBlockedInFrame(false);
+    setBusyProvider("google");
+    if ((discordIntent || hasDiscordIntentInUrl()) && typeof window !== "undefined") {
+      window.sessionStorage.setItem(CONNECT_DISCORD_FLAG_KEY, "1");
+    }
+    try {
+      await signInWithRedirect(auth, googleProvider);
+    } catch (err) {
+      handleAuthFailure(err, "google");
       setBusyProvider(null);
     }
   }
@@ -238,7 +328,7 @@ function LoginPage() {
         );
         toast.success("Password reset email sent.");
       } catch (err) {
-        setError(formatAuthError(err, "reset"));
+        handleAuthFailure(err, "reset");
       } finally {
         setBusyProvider(null);
       }
@@ -262,6 +352,7 @@ function LoginPage() {
     }
 
     setBusyProvider("email");
+    signingInRef.current = true;
     try {
       await applySessionPersistence();
       if (mode === "signup") {
@@ -286,13 +377,14 @@ function LoginPage() {
           // Profile sync is retried inside the dashboard.
         }
       }
-      if (discordIntent && typeof window !== "undefined") {
+      if ((discordIntent || hasDiscordIntentInUrl()) && typeof window !== "undefined") {
         window.sessionStorage.setItem(CONNECT_DISCORD_FLAG_KEY, "1");
       }
       await router.invalidate();
       navigate({ to: "/dashboard", replace: true });
     } catch (err) {
-      setError(formatAuthError(err, "email"));
+      signingInRef.current = false;
+      handleAuthFailure(err, "email");
       setBusyProvider(null);
     }
   }
@@ -347,11 +439,11 @@ function LoginPage() {
             <ul className="grid gap-3 border-t border-white/15 pt-5 text-xs text-zinc-200 sm:grid-cols-2">
               <li className="flex items-center gap-2.5">
                 <ShieldCheck className="h-4 w-4 shrink-0 text-electric" />
-                <span>Verified Firebase &amp; Google Security</span>
+                <span>Verified Account Security</span>
               </li>
               <li className="flex items-center gap-2.5">
                 <DiscordIcon className="h-4 w-4 shrink-0 text-neon" />
-                <span>Discord Bot &amp; Guild Sync</span>
+                <span>Discord Community &amp; Role Sync</span>
               </li>
               <li className="flex items-center gap-2.5">
                 <Sparkles className="h-4 w-4 shrink-0 text-gold" />
@@ -603,9 +695,30 @@ function LoginPage() {
               {error && (
                 <div
                   role="alert"
-                  className="rounded-xl border border-destructive/45 bg-destructive/15 px-3.5 py-2.5 text-xs leading-relaxed text-red-200"
+                  className="space-y-2.5 rounded-xl border border-destructive/45 bg-destructive/15 px-3.5 py-2.5 text-xs leading-relaxed text-red-200"
                 >
-                  {error}
+                  <p>{error}</p>
+                  {popupBlockedInFrame && (
+                    <div className="flex flex-wrap gap-2 pt-0.5">
+                      <a
+                        href={typeof window !== "undefined" ? window.location.href : "/login"}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-electric/50 bg-electric/15 px-3 py-1.5 text-[11px] font-semibold text-electric transition-colors hover:bg-electric/25"
+                      >
+                        <ExternalLink className="h-3 w-3" />
+                        Open Portal in New Tab
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() => void handleGoogleRedirect()}
+                        disabled={busyProvider !== null}
+                        className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-white/20 bg-white/10 px-3 py-1.5 text-[11px] font-semibold text-white transition-colors hover:bg-white/20 disabled:opacity-50"
+                      >
+                        Try Redirect Sign-In
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
 

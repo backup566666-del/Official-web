@@ -328,5 +328,54 @@ service cloud.firestore {
     match /counters/{counterId} {
       allow read, write: if false;
     }
+
+    // Server-only Free City Administration Control Center collections (strictly accessed via /api/admin/* with RBAC)
+    match /adminRoster/{userId} {
+      allow read, write: if false;
+    }
+
+    match /memberGovernance/{userId} {
+      allow read, write: if false;
+    }
+
+    match /disciplinaryRecords/{recordId} {
+      allow read, write: if false;
+    }
+
+    match /moderationReports/{reportId} {
+      allow read, write: if false;
+    }
+
+    match /adminRequests/{requestId} {
+      allow read, write: if false;
+    }
+
+    match /memberAdminNotes/{noteId} {
+      allow read, write: if false;
+    }
+
+    match /memberNotifications/{notificationId} {
+      allow read, write: if false;
+    }
+
+    match /communicationTemplates/{templateId} {
+      allow read, write: if false;
+    }
+
+    match /communicationLogs/{commId} {
+      allow read, write: if false;
+    }
+
+    match /emailConfig/{configId} {
+      allow read, write: if false;
+    }
+
+    match /emailSecrets/{secretId} {
+      allow read, write: if false;
+    }
+
+    match /adminAuditLogs/{logId} {
+      allow read, write: if false;
+    }
   }
 }

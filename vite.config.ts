@@ -92,6 +92,8 @@ export default defineConfig({
           "./src/routes/_authenticated/dashboard/events.tsx",
           "./src/routes/_authenticated/dashboard/settings.tsx",
           "./src/routes/_authenticated/dashboard/support.tsx",
+          "./src/routes/_authenticated/admin/route.tsx",
+          "./src/routes/_authenticated/admin/index.tsx",
         ],
       },
     },

@@ -220,7 +220,7 @@ function GameTopUpPage() {
         await queryClient.invalidateQueries({ queryKey: ["payment-transactions", user.uid] });
         if (res.transaction.status === "successful") {
           toast.success(
-            `Payment ${res.transaction.reference} verified server-side via Paystack. Awaiting game-credit delivery API.`,
+            `Payment ${res.transaction.reference} confirmed. Your FC pack is queued for in-game delivery.`,
           );
         } else if (res.transaction.status === "failed") {
           toast.error(`Payment ${res.transaction.reference} failed or was cancelled.`);
@@ -229,7 +229,7 @@ function GameTopUpPage() {
         }
       } catch (err) {
         toast.error(
-          err instanceof Error ? err.message : "Could not verify returned Paystack reference.",
+          err instanceof Error ? err.message : "Could not verify returned payment reference.",
         );
       } finally {
         const cleanUrl = `${window.location.pathname}${window.location.hash}`;
@@ -248,10 +248,7 @@ function GameTopUpPage() {
       if (result.botSyncStatus === "synced") {
         toast.success("Account and Free City supporter status refreshed.");
       } else {
-        toast.info(
-          result.message ||
-            "Discord status refreshed; Free City bot sync is pending configuration.",
-        );
+        toast.info("Discord status refreshed.");
       }
     } catch (err) {
       toast.error(
@@ -370,7 +367,7 @@ function GameTopUpPage() {
           ? `Active · ${connection.premiumTier}`
           : "Active"
         : "Standard"
-      : connection.vipStatus || "Pending bot sync";
+      : connection.vipStatus || "Standard";
 
   return (
     <section className="space-y-8 pb-12">
@@ -407,8 +404,7 @@ function GameTopUpPage() {
               </h1>
               <p className="mt-4 max-w-xl text-sm leading-relaxed text-zinc-200 sm:text-base">
                 Purchase official Free City Cash (FC) bundles priced in Nigerian Naira. Checkout
-                runs through server-verified Paystack Checkout with Google Pay support when
-                eligible.
+                supports Nigerian cards, bank transfer, USSD, and Google Pay where available.
               </p>
             </div>
 
@@ -490,22 +486,9 @@ function GameTopUpPage() {
           </div>
           <div className="p-4 sm:px-6">
             <dt className="text-[11px] font-bold uppercase tracking-[0.18em] text-muted-foreground">
-              Paystack Gateway
+              Delivery Guarantee
             </dt>
-            <dd
-              className={cn(
-                "mt-1 text-sm font-semibold",
-                paymentConfig?.providerConfigured ? "text-electric" : "text-amber-300",
-              )}
-            >
-              {isVerified && paymentConfigQuery.isPending
-                ? "Checking…"
-                : paymentConfig?.providerConfigured
-                  ? paymentConfig.isTestMode
-                    ? "Configured (Test Mode)"
-                    : "Live Production Ready"
-                  : "Awaiting Server Keys"}
-            </dd>
+            <dd className="mt-1 text-sm font-semibold text-electric">Within 24 Hours</dd>
           </div>
         </dl>
       </div>
@@ -515,22 +498,22 @@ function GameTopUpPage() {
         <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
           <div>
             <p className="text-xs font-bold uppercase tracking-[0.35em] text-amber-300">
-              Authoritative FC Bundles
+              Official FC Bundles
             </p>
             <h2 className="mt-1.5 font-display text-2xl font-extrabold uppercase tracking-wide text-foreground sm:text-3xl">
               Select Your Free City Cash Pack
             </h2>
             <p className="mt-1.5 max-w-2xl text-sm text-muted-foreground">
-              All prices are enforced on the server in{" "}
+              All bundles are priced in{" "}
               <strong className="text-foreground">
                 {currency === "NGN" ? "Nigerian Naira (NGN)" : currency}
               </strong>
               . Tap <strong className="text-foreground">BUY NOW</strong> to pay via Card, Bank
-              Transfer, Bank, or USSD on official Paystack Hosted Checkout.
+              Transfer, Bank, or USSD through protected checkout.
             </p>
           </div>
           <p className="text-xs font-semibold text-muted-foreground tabular-nums">
-            {packages.length} Official Packages · Server Verified
+            {packages.length} Official Packages · 24h Delivery
           </p>
         </div>
 
@@ -638,8 +621,7 @@ function GameTopUpPage() {
             <div>
               <p className="text-sm font-semibold text-foreground">Pay with Bank</p>
               <p className="mt-0.5 text-xs leading-relaxed text-zinc-300">
-                Direct Nigerian bank account payment verified server-side via Paystack API &amp;
-                webhooks.
+                Direct Nigerian bank account payment with automatic payment confirmation.
               </p>
             </div>
           </div>
@@ -695,8 +677,8 @@ function GameTopUpPage() {
         ) : transactions.length === 0 ? (
           <div className="mt-6 rounded-2xl border border-glass-border bg-white/[0.02] p-6 text-sm text-muted-foreground">
             No transactions recorded yet. Select any FC pack above and tap{" "}
-            <strong className="text-foreground">BUY NOW</strong> to generate a server-tracked
-            payment reference.
+            <strong className="text-foreground">BUY NOW</strong> to receive an official payment
+            reference and receipt.
           </div>
         ) : (
           <div className="mt-6 space-y-3">
@@ -862,36 +844,36 @@ function GameTopUpPage() {
               <div className="flex items-center gap-2 text-electric">
                 <Lock className="h-5 w-5 shrink-0" />
                 <h3 className="font-display text-lg font-extrabold uppercase tracking-wide text-foreground">
-                  Server-Only Keys &amp; Pricing
+                  Protected Checkout &amp; Pricing
                 </h3>
               </div>
               <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-                Secret payment credentials remain strictly on the server. Package Naira totals are
-                looked up server-side by package ID—browser requests can never alter prices.
+                All FC package prices are fixed in Naira and protected throughout checkout. Official
+                totals cannot be altered during payment.
               </p>
             </div>
             <div className="rounded-2xl border border-glass-border p-5">
               <div className="flex items-center gap-2 text-electric">
                 <ShieldCheck className="h-5 w-5 shrink-0" />
                 <h3 className="font-display text-lg font-extrabold uppercase tracking-wide text-foreground">
-                  Verify API &amp; Webhooks
+                  Automatic Payment Verification
                 </h3>
               </div>
               <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-                Success requires Paystack&apos;s server Verify API or an HMAC-SHA512 signed webhook
-                matching exact amount and currency. Duplicate webhook events are safely ignored.
+                Every transaction is confirmed directly with the payment provider before your order
+                is marked paid and an official receipt is issued.
               </p>
             </div>
             <div className="rounded-2xl border border-glass-border p-5">
               <div className="flex items-center gap-2 text-amber-300">
                 <Coins className="h-5 w-5 shrink-0" />
                 <h3 className="font-display text-lg font-extrabold uppercase tracking-wide text-foreground">
-                  Protected FC Delivery
+                  Guaranteed In-Game Fulfillment
                 </h3>
               </div>
               <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-                Returning from checkout never credits FC automatically. Verified transactions remain
-                tracked in the ledger until an authorized game-credit delivery API confirms credit.
+                Confirmed purchases are queued immediately with your permanent Free City Player ID
+                and fulfilled in-game within 24 hours.
               </p>
             </div>
           </div>
@@ -903,7 +885,7 @@ function GameTopUpPage() {
               <div className="flex items-start gap-3">
                 <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-electric" />
                 <div>
-                  <p className="font-semibold text-foreground">Google Authentication</p>
+                  <p className="font-semibold text-foreground">Account Security</p>
                   <p className="text-xs text-muted-foreground">
                     Signed in as {user.email ?? "verified member"}
                   </p>
@@ -922,22 +904,21 @@ function GameTopUpPage() {
                   <Clock className="mt-0.5 h-5 w-5 shrink-0 text-muted-foreground" />
                 )}
                 <div>
-                  <p className="font-semibold text-foreground">Paystack Backend Configuration</p>
+                  <p className="font-semibold text-foreground">Store Checkout</p>
                   <p className="text-xs text-muted-foreground">
-                    {paymentConfig?.keyFormatWarning
-                      ? paymentConfig.keyFormatWarning
-                      : paymentConfig?.providerConfigured
-                        ? `Server secret active (${paymentConfig.isTestMode ? "Test Mode" : "Live Mode"} · Currency ${paymentConfig.currency} · ${paymentConfig.firestoreAdminConfigured ? "Firestore Persistent" : "Server Verified Ledger"})`
-                        : "Pending PAYSTACK_SECRET_KEY in environment secrets or Dashboard Settings."}
+                    {paymentConfig?.providerConfigured
+                      ? `Active · Ready for ${paymentConfig.currency} Card, Bank Transfer & USSD checkout`
+                      : "Checkout is temporarily unavailable. Please check back shortly."}
                   </p>
                 </div>
               </div>
-              <span className="text-xs font-bold uppercase tracking-[0.16em] text-muted-foreground">
-                {paymentConfig?.keyFormatWarning
-                  ? "Check Keys"
-                  : paymentConfig?.providerConfigured
-                    ? "Configured"
-                    : "Pending Keys"}
+              <span
+                className={cn(
+                  "text-xs font-bold uppercase tracking-[0.16em]",
+                  paymentConfig?.providerConfigured ? "text-electric" : "text-muted-foreground",
+                )}
+              >
+                {paymentConfig?.providerConfigured ? "Active" : "Unavailable"}
               </span>
             </div>
 

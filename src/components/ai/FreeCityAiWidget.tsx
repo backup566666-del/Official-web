@@ -464,7 +464,7 @@ export function FreeCityAiWidget() {
                 {!aiEnabled
                   ? "Paused"
                   : !geminiConfigured
-                    ? "Awaiting Gemini Key"
+                    ? "Temporarily Unavailable"
                     : searchConfigured
                       ? "Web Search Ready"
                       : "Site & Member Guide"}
@@ -520,7 +520,7 @@ export function FreeCityAiWidget() {
               {!aiEnabled
                 ? status?.maintenanceMessage ||
                   "FREE CITY AI is currently paused by an administrator."
-                : "Gemini API key (`GEMINI_API_KEY`) is not configured yet on the backend. An administrator can configure it in Settings → Admin AI Controls."}
+                : "FREE CITY AI is temporarily unavailable. Please check back shortly."}
             </p>
           </div>
         )}
@@ -670,8 +670,8 @@ export function FreeCityAiWidget() {
               disabled={!searchConfigured}
               title={
                 searchConfigured
-                  ? "Toggle live internet search for external gaming & technical topics"
-                  : "Internet search is awaiting search provider credentials in Admin AI Controls"
+                  ? "Toggle live internet search for external gaming & general topics"
+                  : "Live web search is currently unavailable"
               }
               className={cn(
                 "inline-flex min-h-[28px] items-center gap-1.5 rounded-lg border px-2 py-1 text-[11px] font-medium whitespace-nowrap transition-colors",
@@ -684,7 +684,7 @@ export function FreeCityAiWidget() {
             >
               <Globe className="h-3 w-3 shrink-0" />
               {!searchConfigured
-                ? "Web Search: Not Configured"
+                ? "Web Search: Unavailable"
                 : useWebSearch
                   ? "Web Search: On"
                   : "Web Search: Auto"}

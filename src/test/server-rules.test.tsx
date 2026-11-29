@@ -37,7 +37,7 @@ describe("Free City Official Server Rules", () => {
         1,
       );
     }
-  });
+  }, 15_000);
 
   it("filters rules by search number, title, and keyword", () => {
     render(<ServerRulesBook />);

@@ -73,11 +73,11 @@ function botSyncDetail(connection: DiscordConnectionDoc | null): string | undefi
     case "synced":
       return connection.botSyncedAt
         ? `Synced ${formatFirestoreDate(connection.botSyncedAt)}`
-        : "Synced from Free City API";
+        : "Synced with Free City";
     case "not_configured":
-      return "Railway API not configured";
+      return "Sync offline";
     case "not_found":
-      return "No bot record yet";
+      return "No community stats yet";
     case "error":
       return "Sync error — retry later";
     default:
@@ -231,11 +231,9 @@ export function DiscordPanel({
       const result = await syncDiscordConnection(currentUser);
       await queryClient.invalidateQueries({ queryKey: ["discord-connection", userId] });
       if (result.botSyncStatus === "synced") {
-        toast.success("Discord profile and Free City bot stats updated.");
+        toast.success("Discord profile and community stats updated.");
       } else {
-        toast.info(
-          result.message || "Discord status refreshed; Free City bot data is not synchronized yet.",
-        );
+        toast.info("Discord status refreshed.");
       }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not sync Discord stats.");
@@ -403,9 +401,8 @@ export function DiscordPanel({
                     Discord Username: Not connected
                   </p>
                   <p className="mt-1 text-sm text-muted-foreground">
-                    Connect your Discord account with OAuth2 to generate your permanent Free City
-                    Player ID (<code className="text-foreground">FC-&#123;DiscordID&#125;</code>)
-                    and verify your server roles, XP, level, Premium subscription, and AI access.
+                    Connect your Discord account to generate your permanent Free City Player ID and
+                    sync your server roles, XP, level, VIP status, and AI access.
                   </p>
                 </>
               )}
@@ -419,8 +416,8 @@ export function DiscordPanel({
               tone={freeCityPlayerId ? "good" : "neutral"}
               detail={
                 freeCityPlayerId
-                  ? "Locked to Discord User ID (read-only)"
-                  : "Format: FC-{DISCORD_USER_ID}"
+                  ? "Locked to your Discord account"
+                  : "Issued automatically when Discord is linked"
               }
             />
             <StatusRow
@@ -430,7 +427,7 @@ export function DiscordPanel({
               detail={
                 connection
                   ? `Linked ${formatFirestoreDate(connection.connectedAt)}`
-                  : "Manual OAuth required"
+                  : "Click Connect Discord below"
               }
             />
             <StatusRow
@@ -512,7 +509,7 @@ export function DiscordPanel({
               disabled={busyAction !== null}
             >
               <RefreshCw className={busyAction === "sync" ? "h-4 w-4 animate-spin" : "h-4 w-4"} />
-              {busyAction === "sync" ? "Syncing…" : "Sync from Free City API"}
+              {busyAction === "sync" ? "Syncing…" : "Refresh Community Stats"}
             </Button>
             <Button
               type="button"

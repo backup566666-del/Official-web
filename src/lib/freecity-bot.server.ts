@@ -81,8 +81,7 @@ export async function probeRailwayBotHealth(): Promise<RailwayHealthResult> {
       apiHost,
       reachable: null,
       statusCode: null,
-      message:
-        "FREE_CITY_BOT_API_URL and FREE_CITY_BOT_API_KEY are not configured on the server yet.",
+      message: "Community sync service is not configured.",
     };
   }
 
@@ -102,7 +101,7 @@ export async function probeRailwayBotHealth(): Promise<RailwayHealthResult> {
         apiHost,
         reachable: true,
         statusCode: res.status,
-        message: "Railway bot API /health responded successfully.",
+        message: "Community sync service responded normally.",
       };
     }
 
@@ -111,7 +110,7 @@ export async function probeRailwayBotHealth(): Promise<RailwayHealthResult> {
       apiHost,
       reachable: false,
       statusCode: res.status,
-      message: `Railway bot API /health returned HTTP ${res.status}.`,
+      message: `Community sync service returned HTTP ${res.status}.`,
     };
   } catch (err) {
     return {
@@ -121,8 +120,8 @@ export async function probeRailwayBotHealth(): Promise<RailwayHealthResult> {
       statusCode: null,
       message:
         err instanceof Error
-          ? `Could not reach Railway bot API: ${err.message}`
-          : "Could not reach Railway bot API.",
+          ? `Could not reach community sync service: ${err.message}`
+          : "Could not reach community sync service.",
     };
   }
 }
@@ -242,7 +241,7 @@ export async function fetchRailwayBotMember(
   if (!configured) {
     return {
       status: "not_configured",
-      message: "Free City Railway bot API is not configured yet.",
+      message: "Community profile sync is currently offline.",
     };
   }
 
@@ -259,15 +258,15 @@ export async function fetchRailwayBotMember(
     if (res.status === 404) {
       return {
         status: "not_found",
-        message: "No record found for this Discord user in the Free City bot database yet.",
+        message: "No community stats found for this Discord profile yet.",
       };
     }
 
     if (!res.ok) {
-      console.error(`Free City Railway API lookup failed [${res.status}]: ${await res.text()}`);
+      console.error(`Free City community sync failed [${res.status}]: ${await res.text()}`);
       return {
         status: "error",
-        message: `Railway bot API returned HTTP ${res.status}.`,
+        message: "Community sync is temporarily unavailable.",
       };
     }
 
@@ -277,10 +276,10 @@ export async function fetchRailwayBotMember(
       data: normalizeRailwayMemberPayload(body),
     };
   } catch (err) {
-    console.error("Free City Railway API lookup error:", err);
+    console.error("Free City community sync error:", err);
     return {
       status: "error",
-      message: err instanceof Error ? err.message : "Failed to reach the Railway bot API.",
+      message: "Community sync is temporarily unavailable.",
     };
   }
 }
@@ -378,8 +377,7 @@ export async function sendFreeCityDiscordDm(
     return {
       ok: false,
       status: "not_configured",
-      message:
-        "Free City Discord DM transport is not configured (set FREE_CITY_BOT_API_URL + FREE_CITY_BOT_API_KEY or DISCORD_BOT_TOKEN).",
+      message: "Discord Direct Message delivery is currently unavailable.",
     };
   }
 

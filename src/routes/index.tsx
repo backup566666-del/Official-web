@@ -81,8 +81,8 @@ const ANNOUNCEMENTS = [
   },
   {
     tag: "Member Portal",
-    title: "VIP Titans & Paystack Checkout Online",
-    text: "Bronze, Silver, Gold, and Private Jet VIP tiers alongside 8 verified FC bundles run through Paystack Hosted Checkout.",
+    title: "VIP Titans & Official Store Online",
+    text: "Bronze, Silver, Gold, and Private Jet VIP tiers alongside 8 official Free City Cash bundles.",
     to: "/login" as const,
     cta: "Open Member Portal",
   },
@@ -319,13 +319,13 @@ function OrganizationStats({ eventCount }: { eventCount: number }) {
     {
       label: "Official FC Top-Up Packs",
       value: `0${TOP_UP_PACKAGES.length}`,
-      detail: "Server-priced Nigerian Naira packages",
+      detail: "Official Nigerian Naira packages",
       accent: "text-neon-pink",
     },
     {
       label: "Published Events",
       value: String(eventCount),
-      detail: "Synced live from Free City database",
+      detail: "Live on the Free City calendar",
       accent: "text-foreground",
     },
   ];
@@ -438,7 +438,7 @@ function GamingHighlights() {
             </h3>
             <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
               Elevate your status across Free City skies and coastal waters with VIP Titans tiers
-              backed by verified Paystack settlement and server-tracked receipts.
+              backed by instant confirmation and tracked receipts.
             </p>
             <div className="mt-5 flex flex-wrap gap-3">
               <Button asChild variant="gold" size="default">

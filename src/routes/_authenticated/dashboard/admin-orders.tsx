@@ -221,7 +221,7 @@ function AdminOrdersPage() {
               Refresh Queue
             </Button>
             <Button asChild variant="glass" size="default" className="min-h-[42px]">
-              <Link to="/dashboard/settings">Paystack Settings</Link>
+              <Link to="/admin">Control Center</Link>
             </Button>
           </div>
         </div>
@@ -446,17 +446,26 @@ function AdminOrdersPage() {
                         Receipt ID: <code className="text-foreground">{receipt.receiptId}</code>
                       </span>
                       <span>
-                        Email: <strong className="text-foreground">{receipt.emailStatus}</strong>
+                        Email:{" "}
+                        <strong className="text-foreground">
+                          {receipt.emailStatus === "pending_config" ? "Queued" : receipt.emailStatus}
+                        </strong>
                       </span>
                       <span>
                         Discord DM:{" "}
-                        <strong className="text-foreground">{receipt.discordDmStatus}</strong>
+                        <strong className="text-foreground">
+                          {receipt.discordDmStatus === "not_configured"
+                            ? "Unavailable"
+                            : receipt.discordDmStatus}
+                        </strong>
                       </span>
                       {receipt.deliveryConfirmationDmStatus && (
                         <span>
                           Delivery DM:{" "}
                           <strong className="text-emerald-300">
-                            {receipt.deliveryConfirmationDmStatus}
+                            {receipt.deliveryConfirmationDmStatus === "not_configured"
+                              ? "Unavailable"
+                              : receipt.deliveryConfirmationDmStatus}
                           </strong>
                         </span>
                       )}

@@ -114,7 +114,7 @@ function deliveryStatusText(
     case "not_applicable":
       return "Not credited";
     default:
-      return "Pending server payment verification";
+      return "Awaiting payment confirmation";
   }
 }
 
@@ -216,7 +216,6 @@ export function TopUpCheckoutModal({
   const [coinImgFailed, setCoinImgFailed] = useState(false);
   const [checkoutStepError, setCheckoutStepError] = useState<string | null>(null);
   const [hostedCheckoutUrl, setHostedCheckoutUrl] = useState<string | null>(null);
-  const [initiatedCallbackUrl, setInitiatedCallbackUrl] = useState<string | null>(null);
   const [activeTransaction, setActiveTransaction] = useState<PaymentTransactionSummary | null>(
     initialTransaction,
   );
@@ -229,7 +228,6 @@ export function TopUpCheckoutModal({
     setConfirmOpen(false);
     setCheckoutStepError(null);
     setHostedCheckoutUrl(null);
-    setInitiatedCallbackUrl(null);
     setActiveTransaction(initialTransaction);
     if (initialTransaction?.playerIdentifier) {
       setPlayerIdentifier(initialTransaction.playerIdentifier);
@@ -265,8 +263,6 @@ export function TopUpCheckoutModal({
     activeTransaction?.freeCityPlayerId ??
     freeCityPlayerId ??
     formatFreeCityPlayerId(recordedDiscordId);
-  const resolvedCallbackDisplay =
-    initiatedCallbackUrl ?? config?.callbackUrls?.unifiedCallbackUrl ?? null;
   const activeCurrency = activeTransaction?.currency ?? config?.currency ?? activePkg.currency;
   const formattedPaymentAmount = activeTransaction
     ? formatPriceMinor(activeTransaction.amountMinor, activeTransaction.currency)
@@ -317,10 +313,7 @@ export function TopUpCheckoutModal({
     }
 
     if (!canInitiateOnServer) {
-      setCheckoutStepError(
-        config?.keyFormatWarning ||
-          "Paystack server credentials are not configured yet. Add PAYSTACK_SECRET_KEY in Secrets or Dashboard Settings.",
-      );
+      setCheckoutStepError("Store checkout is temporarily unavailable. Please try again shortly.");
       return;
     }
 
@@ -340,7 +333,6 @@ export function TopUpCheckoutModal({
       });
 
       setActiveTransaction(initiated.transaction);
-      setInitiatedCallbackUrl(initiated.callbackUrl);
       const safeHosted = isSafePaystackHostedUrl(initiated.authorizationUrl);
       if (safeHosted) {
         setHostedCheckoutUrl(safeHosted);
@@ -436,8 +428,8 @@ export function TopUpCheckoutModal({
             </div>
             <DialogDescription className="pt-1 text-sm text-muted-foreground">
               {isVipPackage
-                ? "Server-verified Paystack checkout. VIP membership only activates after Paystack API or signed webhook confirmation, and in-game perks require an authorized delivery API."
-                : "Server-verified Paystack checkout. In-game FC is never credited on frontend return alone; payments are verified server-side against Paystack API and signed webhooks."}
+                ? "Official Free City checkout. Your VIP Titans membership activates automatically once payment is confirmed, with in-game perks delivered within 24 hours."
+                : "Official Free City checkout. Confirmed purchases are automatically queued for in-game delivery within 24 hours."}
             </DialogDescription>
           </DialogHeader>
 
@@ -493,9 +485,7 @@ export function TopUpCheckoutModal({
                   Transaction Reference
                 </dt>
                 <dd className="mt-1 break-all font-mono text-xs text-foreground">
-                  {activeTransaction
-                    ? activeTransaction.reference
-                    : "Sequential FC-TXN ID generated on start"}
+                  {activeTransaction ? activeTransaction.reference : "Generated when you continue"}
                 </dd>
               </div>
               <div>
@@ -522,21 +512,11 @@ export function TopUpCheckoutModal({
                     </>
                   ) : (
                     <span className="text-muted-foreground">
-                      Pending initiation ({activeCurrency})
+                      Ready ({activeCurrency})
                     </span>
                   )}
                 </dd>
               </div>
-              {resolvedCallbackDisplay && (
-                <div className="sm:col-span-2">
-                  <dt className="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
-                    Verified Callback Return URL
-                  </dt>
-                  <dd className="mt-1 break-all font-mono text-[11px] text-zinc-300">
-                    {resolvedCallbackDisplay}
-                  </dd>
-                </div>
-              )}
             </dl>
 
             {/* Delivery Status Disclosure */}
@@ -585,7 +565,7 @@ export function TopUpCheckoutModal({
                 Your in-game character/account identifier. Stored separately alongside your
                 permanent{" "}
                 <span className="font-mono text-foreground">
-                  {resolvedFreeCityPlayerId ?? "FC-{DiscordID}"}
+                  {resolvedFreeCityPlayerId ?? "Free City Player ID"}
                 </span>{" "}
                 identity and Discord ID.
               </p>
@@ -849,8 +829,7 @@ export function TopUpCheckoutModal({
                             <span className="font-semibold text-amber-300">
                               {formattedPaymentAmount}
                             </span>{" "}
-                            with official <code className="text-white">google_pay</code> &amp;{" "}
-                            <code className="text-white">card</code> channels.
+                            with Google Pay &amp; eligible cards.
                           </p>
                         </div>
                       </div>
@@ -903,7 +882,7 @@ export function TopUpCheckoutModal({
                     <p>{methodGuide.summary}</p>
                     <div className="rounded-xl border border-glass-border/70 bg-white/[0.03] p-3">
                       <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-amber-300">
-                        Paystack Hosted Channels Enabled
+                        Accepted Payment Methods
                       </p>
                       <p className="mt-1 font-mono text-[11px] text-electric">
                         {methodGuide.channelsList.join(" · ")}
@@ -916,25 +895,6 @@ export function TopUpCheckoutModal({
                 </aside>
               </div>
             </div>
-
-            {/* Unconfigured Server or Key Format Warning Notice */}
-            {config && (!canInitiateOnServer || config.keyFormatWarning) && (
-              <div className="flex items-start gap-2.5 rounded-2xl border border-amber-400/40 bg-amber-500/10 p-4 text-xs leading-relaxed text-amber-100">
-                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
-                <div>
-                  <p className="font-bold uppercase tracking-wider text-amber-200">
-                    {config.keyFormatWarning
-                      ? "Paystack Key Check Required"
-                      : "Merchant Credentials Pending"}
-                  </p>
-                  <p className="mt-1">
-                    {config.keyFormatWarning
-                      ? config.keyFormatWarning
-                      : "PAYSTACK_SECRET_KEY is not set on the server yet. Add your sk_test_... or sk_live_... secret key in environment secrets or Dashboard Settings -> Paystack Settings."}
-                  </p>
-                </div>
-              </div>
-            )}
 
             {/* Hosted Checkout Direct Link (works seamlessly inside preview iframes too) */}
             {hostedCheckoutUrl && activeTransaction?.status !== "successful" && (
@@ -971,11 +931,7 @@ export function TopUpCheckoutModal({
             <div className="flex flex-col-reverse gap-3 border-t border-glass-border pt-4 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex items-center gap-2 text-xs text-muted-foreground">
                 <Lock className="h-3.5 w-3.5 text-electric" />
-                <span>
-                  {config?.isTestMode !== false
-                    ? `Paystack Test Mode (${activeCurrency})`
-                    : `Paystack Live Mode (${activeCurrency})`}
-                </span>
+                <span>Protected Free City Checkout ({activeCurrency})</span>
               </div>
 
               <div className="flex flex-col gap-2.5 sm:flex-row">

@@ -1368,6 +1368,251 @@
         }
       },
       "required": ["value", "updatedAt"]
+    },
+    "AdminRoster": {
+      "title": "AdminRoster",
+      "description": "Server-only appointed Free City administrator record with role, status, presence, and granular permission overrides.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "email": { "type": "string", "format": "email", "maxLength": 254 },
+        "username": { "type": "string", "maxLength": 64 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "role": {
+          "type": "string",
+          "enum": ["founder", "head_administrator", "finance_administrator", "website_moderator"]
+        },
+        "customAllowPermissions": { "type": "array" },
+        "customDenyPermissions": { "type": "array" },
+        "status": { "type": "string", "enum": ["active", "suspended", "revoked"] },
+        "presenceStatus": { "type": "string", "enum": ["online", "busy", "offline"] },
+        "appointedByUid": { "type": "string", "maxLength": 128 },
+        "appointedByEmail": { "type": "string", "format": "email", "maxLength": 254 },
+        "appointedAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid",
+        "email",
+        "role",
+        "status",
+        "presenceStatus",
+        "appointedByUid",
+        "appointedAt",
+        "updatedAt"
+      ]
+    },
+    "MemberGovernance": {
+      "title": "MemberGovernance",
+      "description": "Server-managed member governance state separating verified in-game citizens from website members.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "username": { "type": "string", "maxLength": 64 },
+        "inGameId": { "type": "string", "maxLength": 64 },
+        "memberCategory": {
+          "type": "string",
+          "enum": ["website_member", "verified_citizen", "vip_supporter", "staff"]
+        },
+        "citizenStatus": {
+          "type": "string",
+          "enum": ["none", "pending", "verified_citizen", "revoked"]
+        },
+        "factionOrDepartment": { "type": "string", "maxLength": 80 },
+        "accountStatus": { "type": "string", "enum": ["active", "restricted", "suspended", "banned"] },
+        "restrictedFeatures": { "type": "array" },
+        "disciplinaryStatus": {
+          "type": "string",
+          "enum": ["clear", "warned", "strike_1", "strike_2", "strike_3", "suspended", "banned"]
+        },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "memberCategory",
+        "citizenStatus",
+        "accountStatus",
+        "disciplinaryStatus",
+        "updatedAt"
+      ]
+    },
+    "DisciplinaryRecord": {
+      "title": "DisciplinaryRecord",
+      "description": "Server-only permanent disciplinary warning, strike, suspension, or ban record.",
+      "type": "object",
+      "properties": {
+        "recordId": { "type": "string", "maxLength": 128 },
+        "targetUid": { "type": "string", "maxLength": 128 },
+        "actionType": { "type": "string", "maxLength": 40 },
+        "reason": { "type": "string", "maxLength": 500 },
+        "evidenceOrNotes": { "type": "string", "maxLength": 1000 },
+        "issuingAdminUid": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["active", "amended", "revoked", "expired"] },
+        "appealStatus": {
+          "type": "string",
+          "enum": ["none", "submitted", "under_review", "approved", "rejected"]
+        },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "recordId",
+        "targetUid",
+        "actionType",
+        "reason",
+        "evidenceOrNotes",
+        "issuingAdminUid",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ModerationReport": {
+      "title": "ModerationReport",
+      "description": "Server-only website moderation queue item for reported posts, comments, or accounts.",
+      "type": "object",
+      "properties": {
+        "reportId": { "type": "string", "maxLength": 128 },
+        "targetType": { "type": "string", "enum": ["post", "comment", "account"] },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "reason": { "type": "string", "maxLength": 400 },
+        "reporterUid": { "type": "string", "maxLength": 128 },
+        "queueStatus": {
+          "type": "string",
+          "enum": ["new", "under_review", "action_taken", "resolved", "appealed"]
+        },
+        "contentRemoved": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "reportId",
+        "targetType",
+        "targetId",
+        "reason",
+        "reporterUid",
+        "queueStatus",
+        "contentRemoved",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AdminRequest": {
+      "title": "AdminRequest",
+      "description": "Server-only administrative request or member/moderation appeal workflow item.",
+      "type": "object",
+      "properties": {
+        "requestId": { "type": "string", "maxLength": 128 },
+        "category": { "type": "string", "maxLength": 64 },
+        "title": { "type": "string", "maxLength": 140 },
+        "details": { "type": "string", "maxLength": 2000 },
+        "requesterUid": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["pending", "under_review", "approved", "rejected"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["requestId", "category", "title", "details", "requesterUid", "status", "createdAt", "updatedAt"]
+    },
+    "MemberAdminNote": {
+      "title": "MemberAdminNote",
+      "description": "Server-only internal administrative note attached to a member dossier.",
+      "type": "object",
+      "properties": {
+        "noteId": { "type": "string", "maxLength": 128 },
+        "targetUid": { "type": "string", "maxLength": 128 },
+        "authorUid": { "type": "string", "maxLength": 128 },
+        "category": { "type": "string", "enum": ["general", "moderation", "finance", "citizenship"] },
+        "content": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["noteId", "targetUid", "authorUid", "category", "content", "createdAt"]
+    },
+    "MemberNotification": {
+      "title": "MemberNotification",
+      "description": "Server-written member or administrator notification inbox record.",
+      "type": "object",
+      "properties": {
+        "notificationId": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "kind": { "type": "string", "maxLength": 40 },
+        "title": { "type": "string", "maxLength": 140 },
+        "message": { "type": "string", "maxLength": 600 },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["notificationId", "userId", "kind", "title", "message", "read", "createdAt"]
+    },
+    "CommunicationTemplate": {
+      "title": "CommunicationTemplate",
+      "description": "Server-only official transactional email template.",
+      "type": "object",
+      "properties": {
+        "templateId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 80 },
+        "category": { "type": "string", "maxLength": 40 },
+        "subject": { "type": "string", "maxLength": 140 },
+        "bodyText": { "type": "string", "maxLength": 4000 },
+        "updatedBy": { "type": "string", "maxLength": 254 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["templateId", "name", "category", "subject", "bodyText", "updatedBy", "updatedAt"]
+    },
+    "CommunicationLog": {
+      "title": "CommunicationLog",
+      "description": "Server-only dispatch log of official emails sent by administrators.",
+      "type": "object",
+      "properties": {
+        "commId": { "type": "string", "maxLength": 128 },
+        "recipientEmail": { "type": "string", "format": "email", "maxLength": 254 },
+        "subject": { "type": "string", "maxLength": 140 },
+        "transport": { "type": "string", "enum": ["gmail_api", "resend", "webhook", "unconfigured"] },
+        "status": { "type": "string", "enum": ["sent", "failed", "pending_config"] },
+        "sentByUid": { "type": "string", "maxLength": 128 },
+        "sentAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["commId", "recipientEmail", "subject", "transport", "status", "sentByUid", "sentAt"]
+    },
+    "EmailSettings": {
+      "title": "EmailSettings",
+      "description": "Server-only non-secret official email sender configuration.",
+      "type": "object",
+      "properties": {
+        "gmailFromEmail": { "type": "string", "maxLength": 254 },
+        "updatedBy": { "type": "string", "maxLength": 254 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["updatedAt"]
+    },
+    "EmailSecrets": {
+      "title": "EmailSecrets",
+      "description": "Server-only write-only Gmail OAuth2, Resend, and Webhook credentials.",
+      "type": "object",
+      "properties": {
+        "gmailClientId": { "type": "string", "maxLength": 512 },
+        "gmailClientSecret": { "type": "string", "maxLength": 512 },
+        "gmailRefreshToken": { "type": "string", "maxLength": 1024 },
+        "resendApiKey": { "type": "string", "maxLength": 512 },
+        "webhookUrl": { "type": "string", "maxLength": 500 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["updatedAt"]
+    },
+    "AdminAuditLog": {
+      "title": "AdminAuditLog",
+      "description": "Server-only immutable audit log recording all Administration Control Center actions.",
+      "type": "object",
+      "properties": {
+        "logId": { "type": "string", "maxLength": 128 },
+        "source": { "type": "string", "enum": ["admin_control", "topup_ledger"] },
+        "action": { "type": "string", "maxLength": 100 },
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "actorEmail": { "type": "string", "maxLength": 254 },
+        "actorRole": { "type": "string", "maxLength": 64 },
+        "result": { "type": "string", "enum": ["success", "denied", "failed"] },
+        "summary": { "type": "string", "maxLength": 300 },
+        "performedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["logId", "source", "action", "actorUid", "actorEmail", "actorRole", "result", "summary", "performedAt"]
     }
   },
   "firestore": {
@@ -1445,7 +1690,7 @@
     },
     "/deliveryOrders/{orderId}": {
       "schema": { "$ref": "#/entities/DeliveryOrder" },
-      "description": "24-hour delivery SLA queue items readable by the owning member or admin and updated strictly by verified admins via backend API."
+      "description": "24-hour delivery queue orders readable by the owning member or admin and updated strictly by verified admins via backend API."
     },
     "/topUpAuditLogs/{logId}": {
       "schema": { "$ref": "#/entities/TopUpAuditLog" },
@@ -1454,6 +1699,54 @@
     "/counters/{counterId}": {
       "schema": { "$ref": "#/entities/CounterRecord" },
       "description": "Server-only atomic monotonic sequence counters for sequential FC-TXN references."
+    },
+    "/adminRoster/{userId}": {
+      "schema": { "$ref": "#/entities/AdminRoster" },
+      "description": "Server-only appointed Free City administrator accounts, roles, and customized permissions."
+    },
+    "/memberGovernance/{userId}": {
+      "schema": { "$ref": "#/entities/MemberGovernance" },
+      "description": "Server-only member governance state including verified citizen separation and restrictions."
+    },
+    "/disciplinaryRecords/{recordId}": {
+      "schema": { "$ref": "#/entities/DisciplinaryRecord" },
+      "description": "Server-only permanent disciplinary actions, appeals, and multi-channel notification dispatch metadata."
+    },
+    "/moderationReports/{reportId}": {
+      "schema": { "$ref": "#/entities/ModerationReport" },
+      "description": "Server-only website moderation queue reports and content removal resolutions."
+    },
+    "/adminRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/AdminRequest" },
+      "description": "Server-only administrative requests and member/moderation appeal records."
+    },
+    "/memberAdminNotes/{noteId}": {
+      "schema": { "$ref": "#/entities/MemberAdminNote" },
+      "description": "Server-only internal administrative dossier notes."
+    },
+    "/memberNotifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/MemberNotification" },
+      "description": "Server-only member and administrator inbox notifications."
+    },
+    "/communicationTemplates/{templateId}": {
+      "schema": { "$ref": "#/entities/CommunicationTemplate" },
+      "description": "Server-only official Free City email templates."
+    },
+    "/communicationLogs/{commId}": {
+      "schema": { "$ref": "#/entities/CommunicationLog" },
+      "description": "Server-only official email delivery logs."
+    },
+    "/emailConfig/{configId}": {
+      "schema": { "$ref": "#/entities/EmailSettings" },
+      "description": "Server-only official email non-secret configuration."
+    },
+    "/emailSecrets/{secretId}": {
+      "schema": { "$ref": "#/entities/EmailSecrets" },
+      "description": "Server-only Gmail OAuth2, Resend, and Webhook credentials completely inaccessible to client SDKs."
+    },
+    "/adminAuditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AdminAuditLog" },
+      "description": "Server-only immutable audit logs for all Administration Control Center actions."
     }
   }
 }

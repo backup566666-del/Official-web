@@ -41,6 +41,7 @@ type ReceiptViewerModalProps = {
   user: User;
   reference: string | null;
   initialReceipt?: PaymentReceiptRecord | null;
+  receiptPathPrefix?: string;
 };
 
 function deliveryStatusTone(status: OrderDeliveryStatus): string {
@@ -67,7 +68,7 @@ function emailDeliveryLabel(status: EmailDeliveryStatus): { label: string; tone:
     case "failed":
       return { label: "Email Delivery Failed", tone: "text-destructive" };
     case "pending_config":
-      return { label: "Email Service Pending Config", tone: "text-amber-300" };
+      return { label: "Email Delivery Queued", tone: "text-amber-300" };
     default:
       return { label: "Queued", tone: "text-muted-foreground" };
   }
@@ -82,7 +83,7 @@ function dmDeliveryLabel(status: DiscordDmDeliveryStatus): { label: string; tone
     case "not_linked":
       return { label: "Discord Not Linked", tone: "text-muted-foreground" };
     case "not_configured":
-      return { label: "Bot DM Endpoint Pending", tone: "text-amber-300" };
+      return { label: "Discord DM Unavailable", tone: "text-amber-300" };
     case "failed":
       return { label: "Discord DM Failed", tone: "text-destructive" };
     default:
@@ -96,6 +97,7 @@ export function ReceiptViewerModal({
   user,
   reference,
   initialReceipt = null,
+  receiptPathPrefix = "/api/payments/receipts",
 }: ReceiptViewerModalProps) {
   const [receipt, setReceipt] = useState<PaymentReceiptRecord | null>(initialReceipt);
   const [loading, setLoading] = useState(false);
@@ -118,7 +120,7 @@ export function ReceiptViewerModal({
     let cancelled = false;
     setLoading(true);
     setError(null);
-    void fetchReceiptByReference(user, reference)
+    void fetchReceiptByReference(user, reference, receiptPathPrefix)
       .then((fresh) => {
         if (!cancelled) {
           setReceipt(fresh);
@@ -137,14 +139,14 @@ export function ReceiptViewerModal({
     return () => {
       cancelled = true;
     };
-  }, [open, reference, user]);
+  }, [open, receiptPathPrefix, reference, user]);
 
   async function handleRefresh() {
     if (!reference) return;
     setLoading(true);
     setError(null);
     try {
-      const fresh = await fetchReceiptByReference(user, reference);
+      const fresh = await fetchReceiptByReference(user, reference, receiptPathPrefix);
       setReceipt(fresh);
     } catch (err) {
       const message = err instanceof Error ? err.message : "Could not refresh receipt.";
@@ -160,7 +162,7 @@ export function ReceiptViewerModal({
     if (!targetRef) return;
     setDownloadingPdf(true);
     try {
-      await downloadReceiptPdfClient(user, targetRef);
+      await downloadReceiptPdfClient(user, targetRef, receiptPathPrefix);
       toast.success(`Downloaded PDF receipt for ${targetRef}.`);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not download PDF receipt.");
@@ -195,8 +197,8 @@ export function ReceiptViewerModal({
             </div>
           </div>
           <DialogDescription className="pt-1 text-sm text-muted-foreground">
-            Server-verified Paystack purchase record with permanent Free City Player Identity and
-            24-hour fulfillment tracking.
+            Official Free City purchase record with permanent Free City Player Identity and 24-hour
+            fulfillment tracking.
           </DialogDescription>
         </DialogHeader>
 
@@ -365,11 +367,6 @@ export function ReceiptViewerModal({
                     <Mail className="h-3.5 w-3.5 text-amber-300" /> Email Receipt
                   </div>
                   <p className={cn("mt-1 font-semibold", emailMeta?.tone)}>{emailMeta?.label}</p>
-                  {receipt.emailError && receipt.emailStatus !== "sent" && (
-                    <p className="mt-0.5 truncate text-[11px] text-muted-foreground">
-                      {receipt.emailError}
-                    </p>
-                  )}
                 </div>
 
                 <div className="rounded-xl border border-glass-border bg-white/[0.02] p-3 text-xs">
@@ -391,7 +388,7 @@ export function ReceiptViewerModal({
             <div className="flex flex-col-reverse gap-2.5 border-t border-glass-border pt-4 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex items-center gap-2 text-xs text-muted-foreground">
                 <ShieldCheck className="h-4 w-4 text-electric" />
-                <span>Verified Paystack Official Record</span>
+                <span>Official Free City Receipt</span>
               </div>
 
               <div className="flex flex-wrap gap-2.5">

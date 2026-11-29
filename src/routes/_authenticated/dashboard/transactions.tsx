@@ -111,6 +111,30 @@ function deliveryTone(status: OrderDeliveryStatus, overdue: boolean): string {
   }
 }
 
+function formatReceiptChannelBadge(
+  emailStatus: string,
+  dmStatus: string,
+): { email: string; dm: string } {
+  const emailMap: Record<string, string> = {
+    sent: "Sent",
+    failed: "Failed",
+    pending_config: "Queued",
+    queued: "Queued",
+  };
+  const dmMap: Record<string, string> = {
+    sent: "Sent",
+    dm_disabled: "DMs Disabled",
+    not_linked: "Not Linked",
+    not_configured: "Unavailable",
+    failed: "Failed",
+    queued: "Queued",
+  };
+  return {
+    email: emailMap[emailStatus] ?? "Queued",
+    dm: dmMap[dmStatus] ?? "Queued",
+  };
+}
+
 function TransactionsHistoryPage() {
   const { user } = Route.useRouteContext();
   const queryClient = useQueryClient();
@@ -374,8 +398,8 @@ function TransactionsHistoryPage() {
               Purchase History &amp; Receipts
             </h1>
             <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
-              Every Paystack purchase is bound to your permanent Free City Player ID and tracked
-              through our 24-hour manual fulfillment queue. {DELIVERY_SLA_NOTICE}
+              Every purchase is bound to your permanent Free City Player ID and tracked through our
+              24-hour fulfillment queue. {DELIVERY_SLA_NOTICE}
             </p>
           </div>
 
@@ -586,12 +610,18 @@ function TransactionsHistoryPage() {
                       )}
                     </div>
 
-                    {row.receipt && (
-                      <p className="text-[11px] text-muted-foreground">
-                        Email Receipt: {row.receipt.emailStatus} · Discord DM:{" "}
-                        {row.receipt.discordDmStatus}
-                      </p>
-                    )}
+                    {row.receipt &&
+                      (() => {
+                        const badges = formatReceiptChannelBadge(
+                          row.receipt.emailStatus,
+                          row.receipt.discordDmStatus,
+                        );
+                        return (
+                          <p className="text-[11px] text-muted-foreground">
+                            Email Receipt: {badges.email} · Discord DM: {badges.dm}
+                          </p>
+                        );
+                      })()}
                   </div>
 
                   <div className="flex flex-wrap items-center justify-between gap-4 lg:justify-end">

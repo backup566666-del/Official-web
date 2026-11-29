@@ -39,7 +39,7 @@ const ORGANIZATION_PILLARS = [
   {
     icon: Crown,
     title: "Transparent Supporter System",
-    text: "All VIP Titans tiers and FC top-ups are verified strictly server-side through Paystack Hosted Checkout with zero synthetic balances.",
+    text: "All VIP Titans tiers and FC top-ups run through our official checkout with tracked receipts and guaranteed delivery.",
   },
 ];
 

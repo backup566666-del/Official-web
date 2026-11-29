@@ -67,9 +67,12 @@ export async function sendAiChatMessage(params: {
   return body as unknown as AiChatApiResponse;
 }
 
-export async function fetchAdminAiSettings(user: User): Promise<AiAdminSettingsView> {
+export async function fetchAdminAiSettings(
+  user: User,
+  settingsUrl = "/api/ai/admin/settings",
+): Promise<AiAdminSettingsView> {
   const token = await user.getIdToken();
-  const res = await fetch("/api/ai/admin/settings", {
+  const res = await fetch(settingsUrl, {
     headers: {
       Authorization: `Bearer ${token}`,
       Accept: "application/json",
@@ -101,9 +104,10 @@ export async function updateAdminAiSettingsClient(
     searchEngineId?: string;
     clearSearchEngineId?: boolean;
   },
+  settingsUrl = "/api/ai/admin/settings",
 ): Promise<AiAdminSettingsView> {
   const token = await user.getIdToken();
-  const res = await fetch("/api/ai/admin/settings", {
+  const res = await fetch(settingsUrl, {
     method: "PUT",
     headers: {
       Authorization: `Bearer ${token}`,
