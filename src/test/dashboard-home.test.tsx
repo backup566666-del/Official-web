@@ -47,8 +47,10 @@ vi.mock("@/hooks/use-member-profile", () => ({
 vi.mock("@/lib/firebase", () => ({
   auth: { name: "mock-auth", currentUser: null },
   fetchDiscordConnection: (...args: unknown[]) => fetchDiscordConnectionMock(...args),
+  fetchMemberPlayerIdentity: vi.fn().mockResolvedValue(null),
   fetchMemberApplications: (...args: unknown[]) => fetchMemberApplicationsMock(...args),
   fetchPublishedEvents: (...args: unknown[]) => fetchPublishedEventsMock(...args),
+  isAdminUser: vi.fn(() => false),
   formatFirestoreDate: vi.fn((val: unknown) => (val ? "Nov 16, 2026" : "—")),
 }));
 

@@ -17,6 +17,7 @@ const buttonVariants = cva(
         ghost: "hover:bg-accent hover:text-accent-foreground",
         link: "text-primary underline-offset-4 hover:underline",
         neon: "light-sweep bg-gradient-neon text-primary-foreground font-display font-bold uppercase tracking-[0.18em] shadow-neon transition-all duration-300 hover:-translate-y-0.5 hover:brightness-110",
+        gold: "light-sweep bg-gradient-gold text-zinc-950 font-display font-black uppercase tracking-[0.18em] shadow-gold transition-all duration-300 hover:-translate-y-0.5 hover:brightness-110",
         glass:
           "glass text-foreground font-display font-bold uppercase tracking-[0.18em] transition-all duration-300 hover:-translate-y-0.5 hover:border-electric/60 hover:shadow-electric",
       },

@@ -1,10 +1,21 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { signOut, type User } from "firebase/auth";
-import { Bell, ChevronDown, ExternalLink, LogOut, Menu, Settings, UserRound } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import {
+  Bell,
+  ChevronDown,
+  ExternalLink,
+  LogOut,
+  Menu,
+  Search,
+  Settings,
+  UserRound,
+} from "lucide-react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { DASHBOARD_NAV_ITEMS, type DashboardNavItem } from "./nav-items";
+import freeCityEmblem from "@/assets/images/freecity_logo_emblem_1795942597308.jpg";
 import { DiscordButton } from "@/components/site/DiscordButton";
+import { DiscordIcon } from "@/components/site/DiscordIcon";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -13,6 +24,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import {
@@ -22,6 +34,7 @@ import {
   fetchPublishedEvents,
   formatFirestoreDate,
 } from "@/lib/firebase";
+import { DISCORD_INVITE_URL } from "@/lib/site-links";
 import { cn } from "@/lib/utils";
 
 function userInitials(user: User): string {
@@ -51,29 +64,105 @@ function SidebarBrandLogo() {
     >
       {!logoFailed && (
         <img
-          src="/favicon.ico"
-          alt="Free City logo"
-          width={36}
-          height={36}
+          src={freeCityEmblem}
+          alt="Free City Organization crest"
+          width={38}
+          height={38}
           onError={() => setLogoFailed(true)}
-          className="h-9 w-9 shrink-0 rounded-xl border border-neon/50 object-cover shadow-neon transition-transform duration-300 group-hover:scale-105"
+          className="h-9 w-9 shrink-0 rounded-xl border border-gold/50 object-cover shadow-gold transition-transform duration-300 group-hover:scale-105"
         />
       )}
       <div className="min-w-0">
         <span className="block truncate font-display text-2xl font-black uppercase tracking-[0.24em] text-foreground transition-colors group-hover:text-electric">
           Free City
         </span>
-        <span className="block text-[10px] font-bold uppercase tracking-[0.28em] text-neon-pink">
-          Member Hub
+        <span className="block text-[10px] font-bold uppercase tracking-[0.28em] text-gold">
+          Member Portal
         </span>
       </div>
     </Link>
   );
 }
 
-function NotificationsPopover({ userId }: { userId: string }) {
+function PortalSearchPopover() {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const navigate = useNavigate();
+
+  const matches = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return DASHBOARD_NAV_ITEMS;
+    return DASHBOARD_NAV_ITEMS.filter(
+      (item) => item.label.toLowerCase().includes(q) || item.to.toLowerCase().includes(q),
+    );
+  }, [query]);
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          aria-label="Search portal"
+          title="Search Free City portal"
+          className="flex min-h-[42px] min-w-[42px] cursor-pointer items-center justify-center rounded-full border border-white/12 bg-white/[0.04] text-foreground transition-colors hover:border-electric/60 hover:text-electric focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <Search className="h-4 w-4" />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent
+        align="end"
+        className="glass-strong w-72 rounded-2xl border border-white/15 p-3 text-foreground sm:w-80"
+      >
+        <div className="relative">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Jump to page or tool…"
+            aria-label="Filter dashboard sections"
+            className="h-9 pl-8 text-xs"
+          />
+        </div>
+        <ul className="mt-2.5 max-h-60 space-y-1 overflow-y-auto">
+          {matches.length === 0 ? (
+            <li className="px-2 py-3 text-xs text-muted-foreground">No matching pages found.</li>
+          ) : (
+            matches.map((item) => {
+              const Icon = item.icon;
+              return (
+                <li key={item.to}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpen(false);
+                      setQuery("");
+                      navigate({ to: item.to });
+                    }}
+                    className="flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-xs font-semibold text-foreground transition-colors hover:bg-white/10"
+                  >
+                    <Icon className="h-3.5 w-3.5 text-electric" />
+                    <span className="truncate">{item.label}</span>
+                  </button>
+                </li>
+              );
+            })
+          )}
+        </ul>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+function NotificationsPopover({
+  userId,
+  emailVerified,
+}: {
+  userId: string;
+  emailVerified: boolean;
+}) {
   const applicationsQuery = useQuery({
     queryKey: ["applications", userId],
+    enabled: emailVerified,
     queryFn: () => fetchMemberApplications(userId),
   });
   const eventsQuery = useQuery({
@@ -91,7 +180,7 @@ function NotificationsPopover({ userId }: { userId: string }) {
         <button
           type="button"
           aria-label="Notifications"
-          className="relative flex min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center rounded-full border border-glass-border bg-white/5 text-foreground transition-colors hover:border-neon-pink/70 hover:text-electric focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="relative flex min-h-[42px] min-w-[42px] cursor-pointer items-center justify-center rounded-full border border-white/12 bg-white/[0.04] text-foreground transition-colors hover:border-neon-pink/70 hover:text-electric focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <Bell className="h-4 w-4" />
           {itemCount > 0 && <span className="sr-only">{itemCount} updates</span>}
@@ -109,7 +198,7 @@ function NotificationsPopover({ userId }: { userId: string }) {
         </div>
 
         <div className="mt-3 max-h-72 space-y-2 overflow-y-auto">
-          {applicationsQuery.isPending || eventsQuery.isPending ? (
+          {(emailVerified && applicationsQuery.isPending) || eventsQuery.isPending ? (
             <p className="py-3 text-sm text-muted-foreground">Checking updates…</p>
           ) : itemCount === 0 ? (
             <p className="py-3 text-sm text-muted-foreground">
@@ -162,6 +251,7 @@ export function DashboardShell({ user, children }: { user: User; children: React
 
   const connectionQuery = useQuery({
     queryKey: ["discord-connection", user.uid],
+    enabled: user.emailVerified === true,
     queryFn: () => fetchDiscordConnection(user.uid),
   });
 
@@ -177,12 +267,16 @@ export function DashboardShell({ user, children }: { user: User; children: React
   const displayName = user.displayName || user.email || "Member";
   const shortName = user.displayName?.trim().split(/\s+/)[0] || displayName;
   const connection = connectionQuery.data ?? null;
+  const headerAvatarUrl = connection?.avatarUrl || user.photoURL || null;
 
-  const accountStatusText = connectionQuery.isPending
-    ? "Checking account status…"
-    : connection
-      ? `Google Signed In · Discord Linked (@${connection.username})`
-      : "Google Signed In · Discord Not Connected";
+  const accountStatusText =
+    user.emailVerified !== true
+      ? "Google Signed In · Verify email to unlock Discord & VIP sync"
+      : connectionQuery.isPending
+        ? "Checking account status…"
+        : connection
+          ? `Google Signed In · Discord Linked (@${connection.username})`
+          : "Google Signed In · Discord Not Connected";
 
   async function handleLogout() {
     if (signingOut) return;
@@ -196,7 +290,7 @@ export function DashboardShell({ user, children }: { user: User; children: React
 
   return (
     <div className="min-h-[100svh] lg:flex">
-      {/* Mobile Slide-Out Navigation Drawer */}
+      {/* Mobile Slide-Out Navigation Drawer (Preserves Normal Browser Website Experience — No Bottom Nav) */}
       <Sheet open={drawerOpen} onOpenChange={setDrawerOpen}>
         <SheetContent
           side="left"
@@ -230,14 +324,14 @@ export function DashboardShell({ user, children }: { user: User; children: React
                       className={cn(
                         "flex min-h-[46px] items-center gap-3 rounded-xl border px-3.5 py-2.5 text-sm font-semibold transition-all",
                         active
-                          ? "border-neon-pink/70 bg-gradient-to-r from-neon/20 to-neon-pink/15 text-foreground shadow-neon-pink"
+                          ? "border-gold/55 bg-gradient-to-r from-neon/25 to-gold/10 text-foreground shadow-neon"
                           : "border-transparent text-muted-foreground hover:border-neon/40 hover:bg-white/5 hover:text-foreground",
                       )}
                     >
                       <Icon
                         className={cn(
                           "h-4 w-4 shrink-0",
-                          active ? "text-neon-pink" : "text-muted-foreground",
+                          active ? "text-gold" : "text-muted-foreground",
                         )}
                       />
                       <span className="truncate">{item.label}</span>
@@ -266,7 +360,7 @@ export function DashboardShell({ user, children }: { user: User; children: React
       </Sheet>
 
       {/* Desktop Left-Hand Navigation Sidebar */}
-      <aside className="glass-strong hidden lg:sticky lg:top-0 lg:flex lg:h-screen lg:w-72 lg:shrink-0 lg:flex-col lg:border-r lg:border-neon/30">
+      <aside className="glass-strong hidden lg:sticky lg:top-0 lg:flex lg:h-screen lg:w-72 lg:shrink-0 lg:flex-col lg:border-r lg:border-white/10">
         <div className="border-b border-glass-border px-6 py-5">
           <SidebarBrandLogo />
         </div>
@@ -284,14 +378,14 @@ export function DashboardShell({ user, children }: { user: User; children: React
                     className={cn(
                       "flex min-h-[42px] items-center gap-3 rounded-xl border px-3.5 py-2 text-sm font-semibold transition-all",
                       active
-                        ? "border-neon-pink/70 bg-gradient-to-r from-neon/20 to-neon-pink/15 text-foreground shadow-neon-pink"
+                        ? "border-gold/55 bg-gradient-to-r from-neon/25 to-gold/10 text-foreground shadow-neon"
                         : "border-transparent text-muted-foreground hover:border-neon/40 hover:bg-white/5 hover:text-foreground",
                     )}
                   >
                     <Icon
                       className={cn(
                         "h-4 w-4 shrink-0",
-                        active ? "text-neon-pink" : "text-muted-foreground",
+                        active ? "text-gold" : "text-muted-foreground",
                       )}
                     />
                     <span className="truncate">{item.label}</span>
@@ -320,15 +414,15 @@ export function DashboardShell({ user, children }: { user: User; children: React
 
       {/* Main Column */}
       <div className="flex min-w-0 flex-1 flex-col">
-        {/* Mobile Top Bar */}
-        <header className="glass-strong sticky top-0 z-40 flex h-14 items-center justify-between gap-2 border-b border-neon/25 px-3 lg:hidden">
+        {/* Mobile Top Bar (Top-Left 3-Line Hamburger + Free City Branding + Quick Actions) */}
+        <header className="glass-strong sticky top-0 z-40 flex h-14 items-center justify-between gap-2 border-b border-white/10 px-3 lg:hidden">
           <div className="flex min-w-0 items-center gap-2">
             <button
               type="button"
               aria-label="Open navigation menu"
               aria-expanded={drawerOpen}
               onClick={() => setDrawerOpen(true)}
-              className="flex min-h-[44px] min-w-[44px] shrink-0 cursor-pointer items-center justify-center rounded-xl border border-glass-border bg-white/5 text-foreground transition-colors hover:border-neon-pink/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="flex min-h-[42px] min-w-[42px] shrink-0 cursor-pointer items-center justify-center rounded-xl border border-white/12 bg-white/[0.04] text-foreground transition-colors hover:border-neon/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <Menu className="h-5 w-5" />
             </button>
@@ -340,19 +434,29 @@ export function DashboardShell({ user, children }: { user: User; children: React
             </div>
           </div>
 
-          <div className="flex shrink-0 items-center gap-1.5">
-            <NotificationsPopover userId={user.uid} />
+          <div className="flex shrink-0 items-center gap-1">
+            <PortalSearchPopover />
+            <a
+              href={DISCORD_INVITE_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="Official Discord"
+              className="flex min-h-[42px] min-w-[42px] items-center justify-center rounded-full border border-white/12 bg-white/[0.04] text-electric"
+            >
+              <DiscordIcon className="h-4 w-4" />
+            </a>
+            <NotificationsPopover userId={user.uid} emailVerified={user.emailVerified === true} />
             <Link
               to="/dashboard/profile"
               aria-label="My Profile"
-              className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full"
+              className="flex min-h-[42px] min-w-[42px] items-center justify-center rounded-full"
             >
-              {user.photoURL ? (
+              {headerAvatarUrl ? (
                 <img
-                  src={user.photoURL}
+                  src={headerAvatarUrl}
                   alt={`${displayName} avatar`}
                   referrerPolicy="no-referrer"
-                  className="h-9 w-9 rounded-full border border-neon-pink/50 object-cover"
+                  className="h-9 w-9 rounded-full border border-gold/55 object-cover"
                 />
               ) : (
                 <span className="flex h-9 w-9 items-center justify-center rounded-full bg-gradient-neon font-display text-sm font-black text-primary-foreground">
@@ -363,8 +467,8 @@ export function DashboardShell({ user, children }: { user: User; children: React
           </div>
         </header>
 
-        {/* Desktop Top Bar: Welcome Message, Account Status, Notifications & Account Dropdown */}
-        <header className="glass-strong sticky top-0 z-30 hidden h-16 items-center justify-between gap-6 border-b border-neon/25 px-8 lg:flex">
+        {/* Desktop Top Bar */}
+        <header className="glass-strong sticky top-0 z-30 hidden h-16 items-center justify-between gap-6 border-b border-white/10 px-8 lg:flex">
           <div className="min-w-0">
             <p className="truncate text-sm font-semibold text-foreground">
               Welcome back, <span className="text-gradient-neon">{displayName}</span>
@@ -374,21 +478,32 @@ export function DashboardShell({ user, children }: { user: User; children: React
             </p>
           </div>
 
-          <div className="flex shrink-0 items-center gap-3">
-            <NotificationsPopover userId={user.uid} />
+          <div className="flex shrink-0 items-center gap-2.5">
+            <PortalSearchPopover />
+            <a
+              href={DISCORD_INVITE_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="Official Discord"
+              title="Open Free City Discord"
+              className="flex min-h-[42px] min-w-[42px] items-center justify-center rounded-full border border-white/12 bg-white/[0.04] text-electric transition-colors hover:border-electric/60"
+            >
+              <DiscordIcon className="h-4 w-4" />
+            </a>
+            <NotificationsPopover userId={user.uid} emailVerified={user.emailVerified === true} />
 
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <button
                   type="button"
-                  className="flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-full border border-neon/40 bg-white/5 py-1 pl-1.5 pr-3 text-left transition-colors hover:border-neon-pink/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="flex min-h-[42px] cursor-pointer items-center gap-2.5 rounded-full border border-white/15 bg-white/[0.04] py-1 pl-1.5 pr-3 text-left transition-colors hover:border-gold/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
-                  {user.photoURL ? (
+                  {headerAvatarUrl ? (
                     <img
-                      src={user.photoURL}
+                      src={headerAvatarUrl}
                       alt={`${displayName} avatar`}
                       referrerPolicy="no-referrer"
-                      className="h-8 w-8 rounded-full border border-glass-border object-cover"
+                      className="h-8 w-8 rounded-full border border-gold/50 object-cover"
                     />
                   ) : (
                     <span className="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-neon font-display text-xs font-black text-primary-foreground">
@@ -445,7 +560,7 @@ export function DashboardShell({ user, children }: { user: User; children: React
           </div>
         </header>
 
-        {/* Spacious Main Dashboard Viewport */}
+        {/* Main Viewport */}
         <div className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6 md:px-8 md:py-8">
           {children}
         </div>

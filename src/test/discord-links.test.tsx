@@ -20,6 +20,7 @@ vi.mock("@tanstack/react-router", async (importOriginal) => {
 
 vi.mock("@/lib/firebase", () => ({
   fetchDiscordConnection: vi.fn().mockResolvedValue(null),
+  fetchMemberPlayerIdentity: vi.fn().mockResolvedValue(null),
   formatFirestoreDate: vi.fn(() => "—"),
 }));
 

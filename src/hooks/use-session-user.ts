@@ -6,10 +6,14 @@ export type SessionUser = User;
 
 /** Current signed-in Firebase user for UI affordances (header links, admin controls). Not a security check. */
 export function useSessionUser() {
-  const [user, setUser] = useState<SessionUser | null>(() => auth.currentUser);
+  const [user, setUser] = useState<SessionUser | null>(null);
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
+    if (auth.currentUser) {
+      setUser(auth.currentUser);
+    }
+
     const unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
       setUser(firebaseUser);
       setReady(true);

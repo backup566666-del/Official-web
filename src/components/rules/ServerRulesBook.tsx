@@ -183,10 +183,7 @@ export function ServerRulesBook() {
                 {/* Red/Orange Punishment Label */}
                 <div className="mt-auto pt-5">
                   <div className="flex items-start gap-2.5 rounded-xl border border-orange-500/40 bg-gradient-to-r from-red-950/75 via-orange-950/60 to-red-950/65 px-3.5 py-2.5">
-                    <Scale
-                      className="mt-0.5 h-4 w-4 shrink-0 text-orange-400"
-                      aria-hidden="true"
-                    />
+                    <Scale className="mt-0.5 h-4 w-4 shrink-0 text-orange-400" aria-hidden="true" />
                     <p className="text-sm leading-snug text-orange-100">
                       <span className="mr-1.5 font-bold uppercase tracking-wider text-red-400">
                         Punishment:

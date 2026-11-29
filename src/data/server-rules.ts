@@ -1,9 +1,4 @@
-export type RuleCategory =
-  | "Roleplay"
-  | "Gameplay"
-  | "Economy"
-  | "Communication"
-  | "Staff Conduct";
+export type RuleCategory = "Roleplay" | "Gameplay" | "Economy" | "Communication" | "Staff Conduct";
 
 export type RuleCategoryFilter = "All" | RuleCategory;
 
@@ -141,8 +136,7 @@ export const SERVER_RULES: readonly ServerRule[] = [
   {
     number: "15",
     title: "NO CHARACTER ABUSE",
-    description:
-      "Do not intentionally use your character to repeatedly disrupt other players' RP.",
+    description: "Do not intentionally use your character to repeatedly disrupt other players' RP.",
     punishment: "Warning → 24-Hour Ban.",
     category: "Roleplay",
   },
@@ -186,8 +180,7 @@ export const SERVER_RULES: readonly ServerRule[] = [
   {
     number: "21",
     title: "NO SPAM",
-    description:
-      "Do not repeatedly send messages, commands, sounds, or other unnecessary content.",
+    description: "Do not repeatedly send messages, commands, sounds, or other unnecessary content.",
     punishment: "Warning → Mute.",
     category: "Communication",
   },
@@ -225,16 +218,14 @@ export const SERVER_RULES: readonly ServerRule[] = [
   {
     number: "26",
     title: "NO FALSE REPORTS",
-    description:
-      "Do not intentionally submit fake reports against another player or staff member.",
+    description: "Do not intentionally submit fake reports against another player or staff member.",
     punishment: "Warning → 24-Hour Ban.",
     category: "Staff Conduct",
   },
   {
     number: "27",
     title: "NO REPORT ABUSE",
-    description:
-      "Do not repeatedly use the report system for jokes, spam, revenge, or harassment.",
+    description: "Do not repeatedly use the report system for jokes, spam, revenge, or harassment.",
     punishment: "Warning → Temporary Report Restriction.",
     category: "Staff Conduct",
   },
@@ -256,8 +247,7 @@ export const SERVER_RULES: readonly ServerRule[] = [
   {
     number: "30",
     title: "NO BRIBERY",
-    description:
-      "Do not offer money, items, or favors to staff in exchange for special treatment.",
+    description: "Do not offer money, items, or favors to staff in exchange for special treatment.",
     punishment: "7-Day Ban → Permanent Ban for serious attempts.",
     category: "Staff Conduct",
   },

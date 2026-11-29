@@ -1,4 +1,5 @@
 <!-- LOVABLE:BEGIN -->
+
 > [!IMPORTANT]
 > This project is connected to [Lovable](https://lovable.dev). Avoid rewriting
 > published git history — force pushing, or rebasing/amending/squashing commits
@@ -27,9 +28,11 @@ use the editor.
   `LOVABLE_API_KEY`. When Lovable does not provide one, users can bring their
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
+
 <!-- LOVABLE:END -->
 
 ## Project rules
+
 - Site chrome (fixed city backdrop, header, footer, toaster) lives in `src/routes/__root.tsx`; pages render only their content. Why: keeps the fixed background consistent across every page.
 - Unsupplied external links (e.g. Discord invite) live in `src/lib/site-links.ts`; empty values show a "coming soon" toast. Why: one place to drop in real URLs.
 - Sign-in is Google-only via Lovable Cloud's managed broker (`lovable.auth.signInWithOAuth`); OAuth returns to the public `/login`, which forwards signed-in users to `/dashboard`. Why: OAuth must land on a public route before the session exists.

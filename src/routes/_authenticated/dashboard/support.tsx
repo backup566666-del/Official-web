@@ -18,19 +18,25 @@ function SupportPage() {
   return (
     <section className="space-y-8 pb-10">
       <div>
-        <p className="text-xs font-bold uppercase tracking-[0.4em] text-electric">Help &amp; Assistance</p>
+        <p className="text-xs font-bold uppercase tracking-[0.4em] text-gold">
+          Help &amp; Assistance
+        </p>
         <h1 className="hero-title mt-2 font-display text-4xl font-black uppercase leading-[0.95] md:text-5xl">
           Support
         </h1>
       </div>
 
-      <div className="animate-fade-up glass rounded-3xl p-6 md:p-8">
+      <div className="animate-fade-up glass-obsidian rounded-3xl border border-white/12 p-6 md:p-8">
         <div className="flex items-center gap-3">
           <LifeBuoy className="h-6 w-6 text-electric" />
-          <h2 className="font-display text-2xl font-extrabold uppercase tracking-wide">Community &amp; Staff Help</h2>
+          <h2 className="font-display text-2xl font-extrabold uppercase tracking-wide">
+            Community &amp; Staff Help
+          </h2>
         </div>
         <p className="mt-4 max-w-2xl leading-relaxed text-muted-foreground">
-          Need help with your character application, account access, or joining Free City? Our moderation and support team handles member assistance inside the official Free City Discord server.
+          Need help with your character application, account access, or joining Free City? Our
+          moderation and support team handles member assistance inside the official Free City
+          Discord server.
         </p>
 
         <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:items-center">
@@ -53,7 +59,9 @@ function SupportPage() {
             <FileText className="h-5 w-5 shrink-0 text-electric" />
             <div>
               <p className="font-semibold text-foreground">Applications</p>
-              <p className="text-xs text-muted-foreground">Check your submitted character applications</p>
+              <p className="text-xs text-muted-foreground">
+                Check your submitted character applications
+              </p>
             </div>
           </Link>
           <Link
@@ -63,7 +71,9 @@ function SupportPage() {
             <ScrollText className="h-5 w-5 shrink-0 text-electric" />
             <div>
               <p className="font-semibold text-foreground">Server Rules</p>
-              <p className="text-xs text-muted-foreground">Review official Free City rules status</p>
+              <p className="text-xs text-muted-foreground">
+                Review official Free City rules status
+              </p>
             </div>
           </Link>
         </div>

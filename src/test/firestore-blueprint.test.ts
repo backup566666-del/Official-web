@@ -44,6 +44,7 @@ vi.mock("firebase/firestore", () => ({
 
 const {
   ADMIN_EMAIL,
+  OWNER_UID,
   fetchDiscordConnection,
   formatFirestoreDate,
   isAdminUser,
@@ -61,14 +62,37 @@ describe("Firebase blueprint & Firestore validation", () => {
       "/events/{eventId}",
       "/applications/{applicationId}",
       "/admins/{userId}",
+      "/botMembers/{discordUserId}",
+      "/paymentTransactions/{reference}",
+      "/paymentWebhookEvents/{eventId}",
+      "/vipSubscriptions/{userId}",
+      "/aiConfig/{configId}",
+      "/aiUsage/{bucketId}",
+      "/aiSecrets/{secretId}",
+      "/paymentConfig/{configId}",
+      "/paymentSecrets/{secretId}",
+      "/playerIdentities/{userId}",
+      "/paymentReceipts/{reference}",
+      "/deliveryOrders/{orderId}",
+      "/topUpAuditLogs/{logId}",
+      "/counters/{counterId}",
     ]);
   });
 
-  it("recognizes verified admin account only when email is verified and matches ADMIN_EMAIL", () => {
+  it("recognizes verified designated owner only when BOTH uid and email match and emailVerified is true", () => {
     expect(isAdminUser(null)).toBe(false);
-    expect(isAdminUser({ email: ADMIN_EMAIL, emailVerified: false } as never)).toBe(false);
-    expect(isAdminUser({ email: "other@example.com", emailVerified: true } as never)).toBe(false);
-    expect(isAdminUser({ email: ADMIN_EMAIL, emailVerified: true } as never)).toBe(true);
+    expect(isAdminUser({ uid: OWNER_UID, email: ADMIN_EMAIL, emailVerified: false } as never)).toBe(
+      false,
+    );
+    expect(
+      isAdminUser({ uid: "wrong-uid", email: ADMIN_EMAIL, emailVerified: true } as never),
+    ).toBe(false);
+    expect(
+      isAdminUser({ uid: OWNER_UID, email: "other@example.com", emailVerified: true } as never),
+    ).toBe(false);
+    expect(isAdminUser({ uid: OWNER_UID, email: ADMIN_EMAIL, emailVerified: true } as never)).toBe(
+      true,
+    );
   });
 
   it("enforces member application field bounds before writing to Firestore", async () => {

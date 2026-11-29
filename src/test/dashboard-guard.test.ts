@@ -24,6 +24,8 @@ describe("Members-only area", () => {
 
   it("lets signed-in members through", async () => {
     mockAuth.currentUser = { uid: "u1", email: "member@example.com" };
-    await expect(beforeLoad()).resolves.toEqual({ user: { uid: "u1", email: "member@example.com" } });
+    await expect(beforeLoad()).resolves.toEqual({
+      user: { uid: "u1", email: "member@example.com" },
+    });
   });
 });

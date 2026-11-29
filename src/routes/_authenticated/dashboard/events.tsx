@@ -53,7 +53,9 @@ function DashboardEventsPage() {
       toast.success("Event published to Free City.");
       await queryClient.invalidateQueries({ queryKey: ["published-events"] });
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not publish event. Please try again.");
+      toast.error(
+        err instanceof Error ? err.message : "Could not publish event. Please try again.",
+      );
     } finally {
       setPublishing(false);
     }
@@ -64,14 +66,16 @@ function DashboardEventsPage() {
   return (
     <section className="space-y-8 pb-10">
       <div>
-        <p className="text-xs font-bold uppercase tracking-[0.4em] text-electric">What's happening</p>
-        <h1 className="hero-title mt-2 font-display text-4xl font-black uppercase leading-[0.95] md:text-5xl">Events</h1>
+        <p className="text-xs font-bold uppercase tracking-[0.4em] text-gold">What's happening</p>
+        <h1 className="hero-title mt-2 font-display text-4xl font-black uppercase leading-[0.95] md:text-5xl">
+          Events
+        </h1>
       </div>
 
       {isAdmin && (
-        <div className="glass rounded-3xl p-6 md:p-8">
+        <div className="glass-obsidian rounded-3xl border border-gold/35 p-6 md:p-8">
           <h2 className="flex items-center gap-2 font-display text-2xl font-extrabold uppercase tracking-wide">
-            <PlusCircle className="h-5 w-5 text-electric" /> Publish Event (Admin)
+            <PlusCircle className="h-5 w-5 text-gold" /> Publish Event (Admin)
           </h2>
           <form onSubmit={handlePublish} className="mt-5 space-y-4">
             <div className="grid gap-4 sm:grid-cols-2">
@@ -123,7 +127,13 @@ function DashboardEventsPage() {
                 required
               />
             </div>
-            <Button type="submit" variant="neon" size="xl" className="w-full sm:w-auto" disabled={publishing}>
+            <Button
+              type="submit"
+              variant="neon"
+              size="xl"
+              className="w-full sm:w-auto"
+              disabled={publishing}
+            >
               {publishing ? "Publishing…" : "Publish event"}
             </Button>
           </form>
@@ -153,7 +163,9 @@ function DashboardEventsPage() {
                   <MapPin className="h-3.5 w-3.5 text-electric" /> {ev.location}
                 </p>
               )}
-              <p className="mt-4 whitespace-pre-line text-sm leading-relaxed text-muted-foreground">{ev.description}</p>
+              <p className="mt-4 whitespace-pre-line text-sm leading-relaxed text-muted-foreground">
+                {ev.description}
+              </p>
             </article>
           ))}
         </div>

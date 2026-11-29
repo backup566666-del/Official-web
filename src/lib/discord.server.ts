@@ -1,10 +1,12 @@
 // Server-only Discord OAuth2, guild membership, and Firestore Admin persistence.
 // Never import this file from client components.
+import { createHmac, timingSafeEqual } from "node:crypto";
 import {
   DISCORD_API,
   DISCORD_STATE_TTL_MS,
   discordAvatarUrl,
   interpretMemberResponse,
+  normalizeRedirectOrigin,
   type MembershipResult,
 } from "./discord";
 import type { BotSyncStatus } from "./firebase";
@@ -12,9 +14,12 @@ import {
   firestoreDeleteDoc,
   firestoreFindConnectionByDiscordUserId,
   firestoreGetDoc,
+  firestoreQueryByField,
   firestoreSetDoc,
+  isFirestoreAdminConfigured,
 } from "./firebase-admin.server";
 import { fetchRailwayBotMember, type RailwayMemberLookupResult } from "./freecity-bot.server";
+import { formatFreeCityPlayerId, type PlayerIdentityRecord } from "./topup-system";
 
 export type DiscordTokenResponse = {
   access_token: string;
@@ -50,6 +55,7 @@ type StoredOAuthTokens = {
 type StoredDiscordConnection = {
   userId: string;
   discordUserId: string;
+  freeCityPlayerId?: string;
   username: string;
   globalName?: string;
   avatarUrl?: string;
@@ -94,7 +100,10 @@ export async function sha256Hex(value: string): Promise<string> {
 
 export function randomToken(bytes = 32): string {
   const buf = crypto.getRandomValues(new Uint8Array(bytes));
-  return btoa(String.fromCharCode(...buf)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  return btoa(String.fromCharCode(...buf))
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/, "");
 }
 
 async function tokenRequest(
@@ -142,7 +151,11 @@ export async function revokeToken(token: string): Promise<void> {
     const res = await fetch(`${DISCORD_API}/oauth2/token/revoke`, {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({ client_id: clientId, client_secret: clientSecret, token }).toString(),
+      body: new URLSearchParams({
+        client_id: clientId,
+        client_secret: clientSecret,
+        token,
+      }).toString(),
       signal: AbortSignal.timeout(6000),
     });
     if (!res.ok) console.error(`Discord token revoke failed [${res.status}]: ${await res.text()}`);
@@ -169,13 +182,17 @@ export async function fetchDiscordUser(accessToken: string): Promise<DiscordUser
   };
 }
 
-export async function fetchOwnGuildMembership(accessToken: string, guildId: string): Promise<MembershipResult> {
+export async function fetchOwnGuildMembership(
+  accessToken: string,
+  guildId: string,
+): Promise<MembershipResult> {
   const res = await fetch(`${DISCORD_API}/users/@me/guilds/${encodeURIComponent(guildId)}/member`, {
     headers: { Authorization: `Bearer ${accessToken}` },
     signal: AbortSignal.timeout(8000),
   });
   const text = await res.text();
-  if (!res.ok && res.status !== 404) console.error(`Discord guild member check failed [${res.status}]: ${text}`);
+  if (!res.ok && res.status !== 404)
+    console.error(`Discord guild member check failed [${res.status}]: ${text}`);
   let body: unknown = null;
   try {
     body = text ? JSON.parse(text) : null;
@@ -185,7 +202,82 @@ export async function fetchOwnGuildMembership(accessToken: string, guildId: stri
   return interpretMemberResponse(res.status, body);
 }
 
-export async function saveOAuthState(userId: string, state: string, redirectUri: string): Promise<void> {
+type SignedOAuthStatePayload = {
+  u: string;
+  r: string;
+  e: number;
+  n: string;
+};
+
+function signStatePayload(payloadB64: string, secret: string): string {
+  return createHmac("sha256", secret).update(payloadB64).digest("base64url");
+}
+
+export function createSignedOAuthState(
+  userId: string,
+  redirectUri: string,
+  clientSecret: string,
+): string {
+  const payload: SignedOAuthStatePayload = {
+    u: userId,
+    r: redirectUri,
+    e: Date.now() + DISCORD_STATE_TTL_MS,
+    n: randomToken(16),
+  };
+  const payloadB64 = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
+  const sigB64 = signStatePayload(payloadB64, clientSecret);
+  return `fc1.${payloadB64}.${sigB64}`;
+}
+
+function verifySignedOAuthState(
+  state: string,
+  expectedUserId: string,
+  clientSecret: string,
+): StoredOAuthState | null {
+  if (!state.startsWith("fc1.") || !clientSecret) return null;
+  const parts = state.split(".");
+  if (parts.length !== 3) return null;
+  const [, payloadB64, sigB64] = parts;
+  if (!payloadB64 || !sigB64) return null;
+
+  const expectedSig = signStatePayload(payloadB64, clientSecret);
+  const sigBuf = Buffer.from(sigB64, "utf8");
+  const expectedBuf = Buffer.from(expectedSig, "utf8");
+  if (sigBuf.length !== expectedBuf.length || !timingSafeEqual(sigBuf, expectedBuf)) {
+    return null;
+  }
+
+  try {
+    const parsed = JSON.parse(
+      Buffer.from(payloadB64, "base64url").toString("utf8"),
+    ) as Partial<SignedOAuthStatePayload>;
+    if (
+      typeof parsed.u !== "string" ||
+      typeof parsed.r !== "string" ||
+      typeof parsed.e !== "number" ||
+      parsed.u !== expectedUserId ||
+      parsed.e < Date.now()
+    ) {
+      return null;
+    }
+    const url = new URL(parsed.r);
+    if (!normalizeRedirectOrigin(url.origin)) return null;
+    return {
+      stateHash: "",
+      userId: parsed.u,
+      redirectUri: parsed.r,
+      expiresAt: new Date(parsed.e).toISOString(),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function saveOAuthState(
+  userId: string,
+  state: string,
+  redirectUri: string,
+): Promise<void> {
   const stateHash = await sha256Hex(state);
   const expiresAt = new Date(Date.now() + DISCORD_STATE_TTL_MS).toISOString();
   const payload: StoredOAuthState = {
@@ -197,7 +289,27 @@ export async function saveOAuthState(userId: string, state: string, redirectUri:
   await firestoreSetDoc("discordOAuthStates", stateHash, payload);
 }
 
-export async function consumeOAuthState(state: string, expectedUserId: string): Promise<StoredOAuthState | null> {
+export async function issueOAuthState(userId: string, redirectUri: string): Promise<string> {
+  if (await isFirestoreAdminConfigured()) {
+    const state = randomToken(32);
+    await saveOAuthState(userId, state, redirectUri);
+    return state;
+  }
+  const { clientSecret } = discordEnv();
+  return createSignedOAuthState(userId, redirectUri, clientSecret);
+}
+
+export async function consumeOAuthState(
+  state: string,
+  expectedUserId: string,
+): Promise<StoredOAuthState | null> {
+  if (state.startsWith("fc1.")) {
+    const { clientSecret } = discordEnv();
+    return verifySignedOAuthState(state, expectedUserId, clientSecret);
+  }
+  if (!(await isFirestoreAdminConfigured())) {
+    return null;
+  }
   const stateHash = await sha256Hex(state);
   const record = await firestoreGetDoc<StoredOAuthState>("discordOAuthStates", stateHash);
   await firestoreDeleteDoc("discordOAuthStates", stateHash);
@@ -259,7 +371,7 @@ function mergeConnectionRecord(params: {
   const globalName = discordUser?.global_name ?? syncedGlobalName ?? existing?.globalName;
   const avatarUrl = discordUser
     ? discordAvatarUrl(discordUser.id, discordUser.avatar)
-    : existing?.avatarUrl ?? syncedAvatarUrl;
+    : (existing?.avatarUrl ?? syncedAvatarUrl);
 
   let guildStatus: StoredDiscordConnection["guildStatus"] = existing?.guildStatus ?? "unknown";
   let guildPending = existing?.guildPending ?? false;
@@ -282,7 +394,11 @@ function mergeConnectionRecord(params: {
     } else if (membership.kind === "reconnect_required") {
       guildStatus = "reconnect_required";
     }
-  } else if (railway.status === "synced" && typeof railway.data.inGuild === "boolean" && guildStatus === "unknown") {
+  } else if (
+    railway.status === "synced" &&
+    typeof railway.data.inGuild === "boolean" &&
+    guildStatus === "unknown"
+  ) {
     guildStatus = railway.data.inGuild ? "member" : "not_member";
     guildCheckedAt = now;
   }
@@ -311,10 +427,12 @@ function mergeConnectionRecord(params: {
   const aiAccessEnabled = syncedData?.aiAccessEnabled ?? existing?.aiAccessEnabled;
   const aiAccessTier = syncedData?.aiAccessTier ?? existing?.aiAccessTier;
   const botSyncedAt = syncedData ? now : existing?.botSyncedAt;
+  const freeCityPlayerId = formatFreeCityPlayerId(discordUserId) ?? existing?.freeCityPlayerId;
 
   return {
     userId,
     discordUserId,
+    ...(freeCityPlayerId ? { freeCityPlayerId } : {}),
     username,
     ...(globalName ? { globalName } : {}),
     ...(avatarUrl ? { avatarUrl } : {}),
@@ -340,14 +458,107 @@ function mergeConnectionRecord(params: {
   };
 }
 
+export async function ensurePermanentPlayerIdentity(params: {
+  userId: string;
+  discordUserId: string;
+  discordUsername?: string;
+  now?: string;
+}): Promise<PlayerIdentityRecord> {
+  const discordUserId = params.discordUserId.trim();
+  const freeCityPlayerId = formatFreeCityPlayerId(discordUserId);
+  if (!freeCityPlayerId) {
+    throw new Error("A valid Discord User ID is required to issue a Free City Player ID.");
+  }
+
+  const now = params.now ?? new Date().toISOString();
+  const adminReady = await isFirestoreAdminConfigured();
+  if (!adminReady) {
+    return {
+      userId: params.userId,
+      discordUserId,
+      freeCityPlayerId,
+      ...(params.discordUsername ? { discordUsername: params.discordUsername } : {}),
+      locked: true,
+      createdAt: now,
+      updatedAt: now,
+    };
+  }
+
+  const existing = await firestoreGetDoc<PlayerIdentityRecord>("playerIdentities", params.userId);
+  if (existing && existing.freeCityPlayerId) {
+    // Preserve permanent Free City Player ID forever even when Discord username changes.
+    const preserved: PlayerIdentityRecord = {
+      userId: params.userId,
+      discordUserId: existing.discordUserId || discordUserId,
+      freeCityPlayerId: existing.freeCityPlayerId,
+      ...(params.discordUsername
+        ? { discordUsername: params.discordUsername }
+        : existing.discordUsername
+          ? { discordUsername: existing.discordUsername }
+          : {}),
+      locked: true,
+      createdAt: existing.createdAt || now,
+      updatedAt: now,
+    };
+    await firestoreSetDoc("playerIdentities", params.userId, preserved);
+    return preserved;
+  }
+
+  const conflicting = await firestoreQueryByField<PlayerIdentityRecord>(
+    "playerIdentities",
+    "freeCityPlayerId",
+    freeCityPlayerId,
+    1,
+  );
+  if (conflicting[0] && conflicting[0].userId !== params.userId) {
+    throw new Error("This Free City Player ID is already permanently bound to another member.");
+  }
+
+  const created: PlayerIdentityRecord = {
+    userId: params.userId,
+    discordUserId,
+    freeCityPlayerId,
+    ...(params.discordUsername ? { discordUsername: params.discordUsername } : {}),
+    locked: true,
+    createdAt: now,
+    updatedAt: now,
+  };
+  await firestoreSetDoc("playerIdentities", params.userId, created);
+  return created;
+}
+
+export async function getMemberPermanentPlayerIdentity(
+  userId: string,
+): Promise<PlayerIdentityRecord | null> {
+  if (!(await isFirestoreAdminConfigured())) return null;
+  const identity = await firestoreGetDoc<PlayerIdentityRecord>("playerIdentities", userId);
+  if (identity?.freeCityPlayerId) return identity;
+  const conn = await firestoreGetDoc<StoredDiscordConnection>("discordConnections", userId);
+  if (conn?.discordUserId) {
+    return await ensurePermanentPlayerIdentity({
+      userId,
+      discordUserId: conn.discordUserId,
+      discordUsername: conn.username,
+    });
+  }
+  return null;
+}
+
 export async function completeMemberDiscordLink(params: {
   userId: string;
   code: string;
   state: string;
-}): Promise<{ ok: true; botSyncStatus: BotSyncStatus; message?: string } | { ok: false; status: number; message: string }> {
+}): Promise<
+  | { ok: true; botSyncStatus: BotSyncStatus; freeCityPlayerId: string; message?: string }
+  | { ok: false; status: number; message: string }
+> {
   const { oauthConfigured, guildId } = discordEnv();
   if (!oauthConfigured) {
-    return { ok: false, status: 503, message: "Discord OAuth is not configured on the server yet." };
+    return {
+      ok: false,
+      status: 503,
+      message: "Discord OAuth is not configured on the server yet.",
+    };
   }
 
   const stateRecord = await consumeOAuthState(params.state, params.userId);
@@ -355,13 +566,18 @@ export async function completeMemberDiscordLink(params: {
     return {
       ok: false,
       status: 400,
-      message: "This Discord authorization link expired or belongs to another member. Please try again.",
+      message:
+        "This Discord authorization link expired or belongs to another member. Please try again.",
     };
   }
 
   const tokens = await exchangeCode(params.code, stateRecord.redirectUri);
   if (!tokens.ok) {
-    return { ok: false, status: 400, message: "Discord rejected the authorization code. Please try connecting again." };
+    return {
+      ok: false,
+      status: 400,
+      message: "Discord rejected the authorization code. Please try connecting again.",
+    };
   }
 
   const discordUser = await fetchDiscordUser(tokens.data.access_token);
@@ -379,8 +595,13 @@ export async function completeMemberDiscordLink(params: {
     };
   }
 
-  const existingConnection = await firestoreGetDoc<StoredDiscordConnection>("discordConnections", params.userId);
-  const membership = guildId ? await fetchOwnGuildMembership(tokens.data.access_token, guildId) : undefined;
+  const existingConnection = await firestoreGetDoc<StoredDiscordConnection>(
+    "discordConnections",
+    params.userId,
+  );
+  const membership = guildId
+    ? await fetchOwnGuildMembership(tokens.data.access_token, guildId)
+    : undefined;
   const railway = await fetchRailwayBotMember(discordUser.id);
   const now = new Date().toISOString();
 
@@ -396,17 +617,27 @@ export async function completeMemberDiscordLink(params: {
   });
 
   await firestoreSetDoc("discordConnections", params.userId, merged);
+  const identity = await ensurePermanentPlayerIdentity({
+    userId: params.userId,
+    discordUserId: discordUser.id,
+    discordUsername: discordUser.username,
+    now,
+  });
 
   return {
     ok: true,
     botSyncStatus: railway.status,
+    freeCityPlayerId: identity.freeCityPlayerId,
     ...(railway.status !== "synced" ? { message: railway.message } : {}),
   };
 }
 
 export async function syncMemberDiscordAndBot(
   userId: string,
-): Promise<{ ok: true; botSyncStatus: BotSyncStatus; message?: string } | { ok: false; status: number; message: string }> {
+): Promise<
+  | { ok: true; botSyncStatus: BotSyncStatus; freeCityPlayerId?: string; message?: string }
+  | { ok: false; status: number; message: string }
+> {
   const existing = await firestoreGetDoc<StoredDiscordConnection>("discordConnections", userId);
   if (!existing || !existing.discordUserId) {
     return { ok: false, status: 404, message: "Connect your Discord account first." };
@@ -439,10 +670,17 @@ export async function syncMemberDiscordAndBot(
   });
 
   await firestoreSetDoc("discordConnections", userId, merged);
+  const identity = await ensurePermanentPlayerIdentity({
+    userId,
+    discordUserId: merged.discordUserId,
+    discordUsername: merged.username,
+    now,
+  });
 
   return {
     ok: true,
     botSyncStatus: railway.status,
+    freeCityPlayerId: identity.freeCityPlayerId,
     ...(railway.status !== "synced" ? { message: railway.message } : {}),
   };
 }

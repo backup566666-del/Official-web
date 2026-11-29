@@ -15,6 +15,7 @@ import { auth } from "@/lib/firebase";
 
 import appCss from "../styles.css?url";
 import { Toaster } from "@/components/ui/sonner";
+import { FreeCityAiWidget } from "@/components/ai/FreeCityAiWidget";
 import { CityBackground } from "@/components/site/CityBackground";
 import { SiteHeader } from "@/components/site/SiteHeader";
 import { SiteFooter } from "@/components/site/SiteFooter";
@@ -52,17 +53,47 @@ function isDynamicImportFailure(error: unknown): boolean {
   );
 }
 
-function trySingleChunkReload(): boolean {
+function trySingleChunkReload(event?: Event): boolean {
   if (typeof window === "undefined") return false;
   try {
     const last = Number(window.sessionStorage.getItem(CHUNK_RELOAD_KEY) ?? "0");
     if (Date.now() - last < 15_000) return false;
+    if (event && typeof event.preventDefault === "function") {
+      event.preventDefault();
+    }
     window.sessionStorage.setItem(CHUNK_RELOAD_KEY, String(Date.now()));
     window.location.reload();
     return true;
   } catch {
     return false;
   }
+}
+
+let chunkHandlersInstalled = false;
+
+function installGlobalChunkErrorHandlers() {
+  if (typeof window === "undefined" || chunkHandlersInstalled) return;
+  chunkHandlersInstalled = true;
+
+  window.addEventListener("vite:preloadError", (event) => {
+    trySingleChunkReload(event);
+  });
+
+  window.addEventListener("unhandledrejection", (event) => {
+    if (isDynamicImportFailure(event.reason)) {
+      trySingleChunkReload(event);
+    }
+  });
+
+  window.addEventListener("error", (event) => {
+    if (isDynamicImportFailure(event.error ?? event.message)) {
+      trySingleChunkReload(event);
+    }
+  });
+}
+
+if (typeof window !== "undefined") {
+  installGlobalChunkErrorHandlers();
 }
 
 function ErrorComponent({ error, reset }: ErrorComponentProps) {
@@ -160,11 +191,6 @@ function RootShell({ children }: { children: ReactNode }) {
     <html lang="en" className="dark">
       <head>
         <HeadContent />
-        <script
-          dangerouslySetInnerHTML={{
-            __html: `(function(){var K=${JSON.stringify(CHUNK_RELOAD_KEY)};function r(e){try{var l=Number(sessionStorage.getItem(K)||"0");if(Date.now()-l<15000)return;if(e&&typeof e.preventDefault==="function")e.preventDefault();sessionStorage.setItem(K,String(Date.now()));location.reload()}catch(err){}}function c(m){return typeof m==="string"&&(m.indexOf("Failed to fetch dynamically imported module")!==-1||m.indexOf("Importing a module script failed")!==-1||m.indexOf("Outdated Optimize Dep")!==-1)}window.addEventListener("vite:preloadError",r);window.addEventListener("unhandledrejection",function(e){var x=e&&e.reason;if(c(x&&x.message?x.message:String(x||"")))r(e)});window.addEventListener("error",function(e){if(e&&c(e.message))r(e)})})();`,
-          }}
-        />
       </head>
       <body>
         {children}
@@ -217,6 +243,7 @@ function RootComponent() {
         <Outlet />
       </main>
       {!isDashboardRoute && <SiteFooter />}
+      <FreeCityAiWidget />
       <Toaster position="bottom-center" />
     </QueryClientProvider>
   );

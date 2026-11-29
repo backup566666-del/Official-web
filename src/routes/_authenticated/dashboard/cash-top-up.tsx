@@ -40,8 +40,11 @@ function CashTopUpPage() {
   const [activeTab, setActiveTab] = useState<CashTab>("overview");
   const [syncing, setSyncing] = useState(false);
 
+  const isVerified = user.emailVerified === true;
+
   const connectionQuery = useQuery({
     queryKey: ["discord-connection", user.uid],
+    enabled: isVerified,
     queryFn: () => fetchDiscordConnection(user.uid),
   });
 
@@ -76,18 +79,16 @@ function CashTopUpPage() {
   return (
     <section className="space-y-8 pb-10">
       <div className="max-w-2xl">
-        <p className="text-xs font-bold uppercase tracking-[0.4em] text-neon-pink">
-          Supporter Treasury
-        </p>
+        <p className="text-xs font-bold uppercase tracking-[0.4em] text-gold">Supporter Treasury</p>
         <h1 className="hero-title mt-2 text-balance font-display text-4xl font-black uppercase leading-[0.95] md:text-5xl">
           Cash Top-up
         </h1>
       </div>
 
-      <div className="animate-fade-up glass-neon rounded-3xl p-6 md:p-8">
+      <div className="animate-fade-up glass-obsidian rounded-3xl border border-gold/30 p-6 md:p-8">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="flex items-center gap-3 font-display text-2xl font-extrabold uppercase tracking-wide text-foreground">
-            <Banknote className="h-6 w-6 text-neon-pink" /> In-Game Cash Top-up Readiness
+            <Banknote className="h-6 w-6 text-gold" /> In-Game Cash Top-up Readiness
           </h2>
           <span className="text-xs font-semibold text-muted-foreground">
             {isDiscordLinked ? `Linked @${connection?.username}` : "Discord not linked"}
@@ -95,44 +96,52 @@ function CashTopUpPage() {
         </div>
 
         <p className="mt-4 max-w-2xl text-sm leading-relaxed text-muted-foreground">
-          Cash Top-up is kept separate from Game Top-up so your character wallet and store perks
-          remain clearly organized. Live currency amounts, pricing, and checkout are not active on
-          the website yet and require official backend payment-provider and server ledger
-          integration.
+          Cash Top-up is kept separate from Game Top-up (FC Packs) so your character wallet and
+          store perks remain clearly organized. Live direct-cash bundles require dedicated in-game
+          treasury ledger wiring; verified Naira FC bundles are active on{" "}
+          <Link to="/dashboard/top-up" className="font-semibold text-gold hover:underline">
+            Game Top-up
+          </Link>
+          .
         </p>
 
         <dl className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          <div className="rounded-2xl border border-glass-border p-4">
+          <div className="rounded-2xl border border-white/12 bg-white/[0.02] p-4">
             <dt className="text-xs font-bold uppercase tracking-[0.2em] text-muted-foreground">
-              Google Account
+              Authenticated Account
             </dt>
             <dd className="mt-1.5 truncate text-sm font-semibold text-foreground">
               {user.email ?? "Signed in"}
             </dd>
           </div>
-          <div className="rounded-2xl border border-glass-border p-4">
+          <div className="rounded-2xl border border-white/12 bg-white/[0.02] p-4">
             <dt className="text-xs font-bold uppercase tracking-[0.2em] text-muted-foreground">
               Discord Identity
             </dt>
             <dd className="mt-1.5 truncate text-sm font-semibold text-foreground">
-              {connectionQuery.isPending
+              {isVerified && connectionQuery.isPending
                 ? "Checking…"
                 : connection
                   ? `${connection.globalName ?? connection.username}`
                   : "Not connected"}
             </dd>
           </div>
-          <div className="rounded-2xl border border-glass-border p-4 sm:col-span-2 lg:col-span-1">
+          <div className="rounded-2xl border border-white/12 bg-white/[0.02] p-4 sm:col-span-2 lg:col-span-1">
             <dt className="text-xs font-bold uppercase tracking-[0.2em] text-muted-foreground">
-              Checkout Status
+              Direct Wallet Ledger
             </dt>
             <dd className="mt-1.5 text-sm font-semibold text-foreground">
-              Awaiting backend payment integration
+              Awaiting direct treasury ledger API
             </dd>
           </div>
         </dl>
 
         <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
+          <Button asChild variant="gold" size="xl" className="w-full whitespace-nowrap sm:w-auto">
+            <Link to="/dashboard/top-up">
+              <Coins className="h-4 w-4" /> Open Official FC Top-up
+            </Link>
+          </Button>
           {isDiscordLinked ? (
             <Button
               type="button"
@@ -156,11 +165,11 @@ function CashTopUpPage() {
         </div>
       </div>
 
-      <div className="animate-fade-up glass rounded-3xl p-6 md:p-8">
+      <div className="animate-fade-up glass-obsidian rounded-3xl border border-white/12 p-6 md:p-8">
         <div
           role="tablist"
           aria-label="Cash top-up information sections"
-          className="inline-flex w-full flex-wrap gap-1.5 rounded-2xl border border-glass-border bg-background/50 p-1.5 sm:w-auto"
+          className="inline-flex w-full flex-wrap gap-1.5 rounded-2xl border border-white/10 bg-black/40 p-1.5 sm:w-auto"
         >
           <button
             type="button"
@@ -170,7 +179,7 @@ function CashTopUpPage() {
             className={cn(
               "min-h-[42px] flex-1 cursor-pointer rounded-xl px-4 py-2 text-xs font-bold uppercase tracking-[0.16em] whitespace-nowrap transition-colors sm:flex-none",
               activeTab === "overview"
-                ? "bg-neon/25 text-foreground shadow-neon-pink"
+                ? "bg-neon/25 text-foreground shadow-neon"
                 : "text-muted-foreground hover:text-foreground",
             )}
           >
@@ -184,7 +193,7 @@ function CashTopUpPage() {
             className={cn(
               "min-h-[42px] flex-1 cursor-pointer rounded-xl px-4 py-2 text-xs font-bold uppercase tracking-[0.16em] whitespace-nowrap transition-colors sm:flex-none",
               activeTab === "readiness"
-                ? "bg-neon/25 text-foreground shadow-neon-pink"
+                ? "bg-neon/25 text-foreground shadow-neon"
                 : "text-muted-foreground hover:text-foreground",
             )}
           >
@@ -198,7 +207,7 @@ function CashTopUpPage() {
             className={cn(
               "min-h-[42px] flex-1 cursor-pointer rounded-xl px-4 py-2 text-xs font-bold uppercase tracking-[0.16em] whitespace-nowrap transition-colors sm:flex-none",
               activeTab === "safety"
-                ? "bg-neon/25 text-foreground shadow-neon-pink"
+                ? "bg-neon/25 text-foreground shadow-neon"
                 : "text-muted-foreground hover:text-foreground",
             )}
           >
@@ -208,33 +217,33 @@ function CashTopUpPage() {
 
         {activeTab === "overview" && (
           <div className="mt-6 grid gap-3 md:grid-cols-3">
-            <div className="rounded-2xl border border-glass-border p-5">
+            <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-5">
               <p className="font-display text-3xl font-black text-gradient-neon">01</p>
               <h3 className="mt-3 font-display text-lg font-extrabold uppercase tracking-wide text-foreground">
                 Verified Identity
               </h3>
               <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
-                Ensure your Google account and Discord ID are connected so future cash deliveries
-                map to the right citizen.
+                Ensure your account and Discord ID are connected so cash deliveries map to the
+                correct citizen dossier.
               </p>
             </div>
-            <div className="rounded-2xl border border-glass-border p-5">
+            <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-5">
               <p className="font-display text-3xl font-black text-gradient-neon">02</p>
               <h3 className="mt-3 font-display text-lg font-extrabold uppercase tracking-wide text-foreground">
-                Payment Gateway Required
+                Paystack Ledger Required
               </h3>
               <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
-                No payment provider, currency bundle, or balance ledger is active here until
-                server-side billing is wired.
+                No fake balances or synthetic cash numbers are ever generated; only server-verified
+                ledger transactions apply.
               </p>
             </div>
-            <div className="rounded-2xl border border-glass-border p-5">
+            <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-5">
               <p className="font-display text-3xl font-black text-gradient-neon">03</p>
               <h3 className="mt-3 font-display text-lg font-extrabold uppercase tracking-wide text-foreground">
                 Official Delivery Only
               </h3>
               <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
-                Any official supporter updates and announcements are always shared through our
+                Any official supporter announcements and credit updates are published inside our
                 verified Discord server.
               </p>
             </div>
@@ -243,11 +252,11 @@ function CashTopUpPage() {
 
         {activeTab === "readiness" && (
           <ul className="mt-6 space-y-3">
-            <li className="flex flex-col justify-between gap-3 rounded-2xl border border-glass-border p-4 sm:flex-row sm:items-center">
+            <li className="flex flex-col justify-between gap-3 rounded-2xl border border-white/10 bg-white/[0.02] p-4 sm:flex-row sm:items-center">
               <div className="flex items-start gap-3">
                 <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-electric" />
                 <div>
-                  <p className="font-semibold text-foreground">Google Authentication</p>
+                  <p className="font-semibold text-foreground">Citizen Authentication</p>
                   <p className="text-xs text-muted-foreground">
                     Signed in as {user.email ?? "verified member"}
                   </p>
@@ -258,7 +267,7 @@ function CashTopUpPage() {
               </span>
             </li>
 
-            <li className="flex flex-col justify-between gap-3 rounded-2xl border border-glass-border p-4 sm:flex-row sm:items-center">
+            <li className="flex flex-col justify-between gap-3 rounded-2xl border border-white/10 bg-white/[0.02] p-4 sm:flex-row sm:items-center">
               <div className="flex items-start gap-3">
                 {isDiscordLinked ? (
                   <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-electric" />
@@ -288,7 +297,7 @@ function CashTopUpPage() {
               )}
             </li>
 
-            <li className="flex flex-col justify-between gap-3 rounded-2xl border border-glass-border p-4 sm:flex-row sm:items-center">
+            <li className="flex flex-col justify-between gap-3 rounded-2xl border border-white/10 bg-white/[0.02] p-4 sm:flex-row sm:items-center">
               <div className="flex items-start gap-3">
                 {isGuildMember ? (
                   <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-electric" />
@@ -316,7 +325,7 @@ function CashTopUpPage() {
         {activeTab === "safety" && (
           <div className="mt-6 space-y-3">
             <div className="flex items-center gap-2.5">
-              <ShieldCheck className="h-5 w-5 text-neon-pink" />
+              <ShieldCheck className="h-5 w-5 text-gold" />
               <h3 className="font-display text-2xl font-extrabold uppercase tracking-wide text-foreground">
                 Zero Unverified Transactions
               </h3>
@@ -328,30 +337,30 @@ function CashTopUpPage() {
           </div>
         )}
 
-        <div className="mt-8 grid gap-3 border-t border-glass-border pt-6 sm:grid-cols-3">
+        <div className="mt-8 grid gap-3 border-t border-white/10 pt-6 sm:grid-cols-3">
           <Link
             to="/dashboard/top-up"
-            className="flex min-h-[60px] items-center gap-3 rounded-2xl border border-glass-border p-4 transition-colors hover:border-neon-pink/60 hover:bg-white/5"
+            className="flex min-h-[60px] items-center gap-3 rounded-2xl border border-white/12 p-4 transition-colors hover:border-gold/60 hover:bg-white/5"
           >
-            <Coins className="h-5 w-5 shrink-0 text-electric" />
+            <Coins className="h-5 w-5 shrink-0 text-gold" />
             <div>
               <p className="font-semibold text-foreground">Game Top-up</p>
-              <p className="text-xs text-muted-foreground">Account &amp; pack readiness</p>
+              <p className="text-xs text-muted-foreground">8 Official Naira FC bundles</p>
             </div>
           </Link>
           <Link
             to="/dashboard/vip"
-            className="flex min-h-[60px] items-center gap-3 rounded-2xl border border-glass-border p-4 transition-colors hover:border-neon-pink/60 hover:bg-white/5"
+            className="flex min-h-[60px] items-center gap-3 rounded-2xl border border-white/12 p-4 transition-colors hover:border-gold/60 hover:bg-white/5"
           >
-            <Crown className="h-5 w-5 shrink-0 text-electric" />
+            <Crown className="h-5 w-5 shrink-0 text-gold" />
             <div>
               <p className="font-semibold text-foreground">VIP Membership</p>
-              <p className="text-xs text-muted-foreground">Synced Premium &amp; AI status</p>
+              <p className="text-xs text-muted-foreground">Synced Titans &amp; AI status</p>
             </div>
           </Link>
           <Link
             to="/dashboard/support"
-            className="flex min-h-[60px] items-center gap-3 rounded-2xl border border-glass-border p-4 transition-colors hover:border-neon-pink/60 hover:bg-white/5"
+            className="flex min-h-[60px] items-center gap-3 rounded-2xl border border-white/12 p-4 transition-colors hover:border-electric/60 hover:bg-white/5"
           >
             <LifeBuoy className="h-5 w-5 shrink-0 text-electric" />
             <div>

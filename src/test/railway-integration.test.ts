@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { interpretMemberResponse } from "@/lib/discord";
+import { handleIntegrationApiRequest } from "@/lib/discord-api.server";
+import { consumeOAuthState, createSignedOAuthState } from "@/lib/discord.server";
 import {
   fetchRailwayBotMember,
   normalizeRailwayMemberPayload,
@@ -141,7 +143,9 @@ describe("Discord & Free City Railway Bot API contract", () => {
     process.env["FREE_CITY_BOT_API_URL"] = "https://bot-api.example.up.railway.app";
     process.env["FREE_CITY_BOT_API_KEY"] = "secret-test-key";
 
-    globalThis.fetch = vi.fn().mockResolvedValue(new Response("Not found", { status: 404 })) as unknown as typeof fetch;
+    globalThis.fetch = vi
+      .fn()
+      .mockResolvedValue(new Response("Not found", { status: 404 })) as unknown as typeof fetch;
 
     const result = await fetchRailwayBotMember("123456789012345678");
     expect(result.status).toBe("not_found");
@@ -157,5 +161,57 @@ describe("Discord & Free City Railway Bot API contract", () => {
     const result = await fetchRailwayBotMember("../admin");
     expect(result.status).toBe("error");
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("serves lightweight HTML on /discord/callback and /discord/callback/ with XSS-safe JSON", async () => {
+    const res = await handleIntegrationApiRequest(
+      new Request(
+        "https://ais-dev-d5l7mrc2mblj43rxlpa3ft-131334225628.europe-west2.run.app/discord/callback/?code=abc&state=%3C%2Fscript%3E%3Cscript%3Ealert(1)%3C%2Fscript%3E",
+      ),
+    );
+    expect(res).not.toBeNull();
+    expect(res?.status).toBe(200);
+    expect(res?.headers.get("content-type")).toContain("text/html");
+    const html = await res?.text();
+    expect(html).toContain("DISCORD_OAUTH_RESULT");
+    expect(html).toContain("window.opener.postMessage");
+    expect(html).toContain("fc_discord_oauth_result");
+    expect(html).not.toContain("<script>alert(1)</script>");
+
+    const fallthrough = await handleIntegrationApiRequest(
+      new Request(
+        "https://ais-dev-d5l7mrc2mblj43rxlpa3ft-131334225628.europe-west2.run.app/discord/callback",
+      ),
+    );
+    expect(fallthrough).toBeNull();
+  });
+
+  it("verifies HMAC-signed OAuth state for matching users and rejects mismatches", async () => {
+    process.env["DISCORD_CLIENT_SECRET"] = "test-discord-secret";
+    const signed = createSignedOAuthState(
+      "user_123",
+      "https://ais-dev-d5l7mrc2mblj43rxlpa3ft-131334225628.europe-west2.run.app/discord/callback",
+      "test-discord-secret",
+    );
+
+    const valid = await consumeOAuthState(signed, "user_123");
+    expect(valid?.userId).toBe("user_123");
+    expect(valid?.redirectUri).toBe(
+      "https://ais-dev-d5l7mrc2mblj43rxlpa3ft-131334225628.europe-west2.run.app/discord/callback",
+    );
+
+    expect(await consumeOAuthState(signed, "other_user")).toBeNull();
+    expect(await consumeOAuthState(`${signed}tamper`, "user_123")).toBeNull();
+  });
+
+  it("returns 401 JSON when calling protected integration endpoints without a Firebase token", async () => {
+    const res = await handleIntegrationApiRequest(
+      new Request(
+        "https://ais-dev-d5l7mrc2mblj43rxlpa3ft-131334225628.europe-west2.run.app/api/integration/status",
+      ),
+    );
+    expect(res?.status).toBe(401);
+    const body = (await res?.json()) as { error?: string };
+    expect(body.error).toBeTruthy();
   });
 });

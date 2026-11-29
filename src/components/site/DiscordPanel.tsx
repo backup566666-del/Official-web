@@ -1,18 +1,24 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link2, RefreshCw, Unlink, UserRound } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Check, Copy, Link2, RefreshCw, Unlink, UserRound } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { DiscordButton } from "@/components/site/DiscordButton";
 import { DiscordIcon } from "@/components/site/DiscordIcon";
+import { DISCORD_OAUTH_MESSAGE_TYPE } from "@/lib/discord";
 import {
   completeDiscordOAuth,
   disconnectDiscordAccount,
   startDiscordOAuth,
   syncDiscordConnection,
 } from "@/lib/discord-client";
-import { auth, fetchDiscordConnection, formatFirestoreDate, type DiscordConnectionDoc } from "@/lib/firebase";
-import { DISCORD_OAUTH_MESSAGE_TYPE } from "@/routes/discord.callback";
+import {
+  auth,
+  fetchDiscordConnection,
+  formatFirestoreDate,
+  type DiscordConnectionDoc,
+} from "@/lib/firebase";
+import { formatFreeCityPlayerId } from "@/lib/topup-system";
 
 type Tone = "good" | "neutral" | "warn";
 
@@ -27,10 +33,13 @@ function StatusRow({
   tone: Tone;
   detail?: string | undefined;
 }) {
-  const dot = tone === "good" ? "bg-electric" : tone === "warn" ? "bg-destructive" : "bg-muted-foreground";
+  const dot =
+    tone === "good" ? "bg-electric" : tone === "warn" ? "bg-destructive" : "bg-muted-foreground";
   return (
     <div className="rounded-2xl border border-glass-border p-5">
-      <dt className="text-xs font-bold uppercase tracking-[0.2em] text-muted-foreground">{label}</dt>
+      <dt className="text-xs font-bold uppercase tracking-[0.2em] text-muted-foreground">
+        {label}
+      </dt>
       <dd className="mt-2 flex items-center gap-2 text-foreground tabular-nums">
         <span className={`h-2 w-2 shrink-0 rounded-full ${dot}`} aria-hidden="true" />
         <span className="break-words">{value}</span>
@@ -44,7 +53,9 @@ function serverStatus(connection: DiscordConnectionDoc): { value: string; tone: 
   switch (connection.guildStatus) {
     case "member":
       return {
-        value: connection.guildPending ? "Joined — rules screening not finished" : "Member of the Free City Discord",
+        value: connection.guildPending
+          ? "Joined — rules screening not finished"
+          : "Member of the Free City Discord",
         tone: connection.guildPending ? "neutral" : "good",
       };
     case "not_member":
@@ -60,7 +71,9 @@ function botSyncDetail(connection: DiscordConnectionDoc | null): string | undefi
   if (!connection) return "Not connected";
   switch (connection.botSyncStatus) {
     case "synced":
-      return connection.botSyncedAt ? `Synced ${formatFirestoreDate(connection.botSyncedAt)}` : "Synced from Free City API";
+      return connection.botSyncedAt
+        ? `Synced ${formatFirestoreDate(connection.botSyncedAt)}`
+        : "Synced from Free City API";
     case "not_configured":
       return "Railway API not configured";
     case "not_found":
@@ -72,24 +85,56 @@ function botSyncDetail(connection: DiscordConnectionDoc | null): string | undefi
   }
 }
 
-export function DiscordPanel({ userId }: { userId: string }) {
+export function DiscordPanel({
+  userId,
+  emailVerified = true,
+}: {
+  userId: string;
+  emailVerified?: boolean;
+}) {
   const queryClient = useQueryClient();
   const [busyAction, setBusyAction] = useState<"connect" | "sync" | "disconnect" | null>(null);
+  const [copiedFcId, setCopiedFcId] = useState(false);
+  const popupTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const oauthMessageSeenRef = useRef(false);
 
   const connectionQuery = useQuery({
     queryKey: ["discord-connection", userId],
+    enabled: emailVerified,
     queryFn: () => fetchDiscordConnection(userId),
   });
+
+  useEffect(() => {
+    return () => {
+      if (popupTimerRef.current) {
+        clearInterval(popupTimerRef.current);
+        popupTimerRef.current = null;
+      }
+    };
+  }, []);
 
   useEffect(() => {
     function handleOAuthMessage(event: MessageEvent) {
       const origin = event.origin;
       const allowedOrigin =
-        origin === window.location.origin || origin.endsWith(".run.app") || origin.includes("localhost");
+        origin === window.location.origin ||
+        origin.endsWith(".run.app") ||
+        origin.includes("localhost");
       if (!allowedOrigin) return;
 
-      const data = event.data as { type?: unknown; code?: unknown; state?: unknown; error?: unknown } | null;
+      const data = event.data as {
+        type?: unknown;
+        code?: unknown;
+        state?: unknown;
+        error?: unknown;
+      } | null;
       if (!data || data.type !== DISCORD_OAUTH_MESSAGE_TYPE) return;
+
+      oauthMessageSeenRef.current = true;
+      if (popupTimerRef.current) {
+        clearInterval(popupTimerRef.current);
+        popupTimerRef.current = null;
+      }
 
       if (typeof data.error === "string" && data.error) {
         setBusyAction(null);
@@ -139,6 +184,12 @@ export function DiscordPanel({ userId }: { userId: string }) {
       return;
     }
 
+    oauthMessageSeenRef.current = false;
+    if (popupTimerRef.current) {
+      clearInterval(popupTimerRef.current);
+      popupTimerRef.current = null;
+    }
+
     setBusyAction("connect");
     try {
       const { url } = await startDiscordOAuth(currentUser);
@@ -146,7 +197,26 @@ export function DiscordPanel({ userId }: { userId: string }) {
       if (!popup) {
         // Mobile or popup-blocker fallback: navigate directly in the top window
         window.location.assign(url);
+        return;
       }
+
+      popupTimerRef.current = setInterval(() => {
+        try {
+          if (popup.closed) {
+            if (popupTimerRef.current) {
+              clearInterval(popupTimerRef.current);
+              popupTimerRef.current = null;
+            }
+            setTimeout(() => {
+              if (!oauthMessageSeenRef.current) {
+                setBusyAction((curr) => (curr === "connect" ? null : curr));
+              }
+            }, 600);
+          }
+        } catch {
+          // Ignore transient COOP access checks while navigating cross-origin
+        }
+      }, 500);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not start Discord authorization.");
       setBusyAction(null);
@@ -163,7 +233,9 @@ export function DiscordPanel({ userId }: { userId: string }) {
       if (result.botSyncStatus === "synced") {
         toast.success("Discord profile and Free City bot stats updated.");
       } else {
-        toast.info(result.message || "Discord status refreshed; Free City bot data is not synchronized yet.");
+        toast.info(
+          result.message || "Discord status refreshed; Free City bot data is not synchronized yet.",
+        );
       }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not sync Discord stats.");
@@ -188,8 +260,22 @@ export function DiscordPanel({ userId }: { userId: string }) {
   }
 
   const connection = connectionQuery.data ?? null;
+  const freeCityPlayerId =
+    connection?.freeCityPlayerId ?? formatFreeCityPlayerId(connection?.discordUserId);
   const isMember = connection?.guildStatus === "member";
   const syncDetail = botSyncDetail(connection);
+
+  async function handleCopyFreeCityPlayerId() {
+    if (!freeCityPlayerId) return;
+    try {
+      await navigator.clipboard.writeText(freeCityPlayerId);
+      setCopiedFcId(true);
+      toast.success("Permanent Free City Player ID copied.");
+      setTimeout(() => setCopiedFcId(false), 2000);
+    } catch {
+      toast.error("Could not copy Player ID.");
+    }
+  }
 
   const rolesText =
     connection?.roles && connection.roles.length > 0
@@ -202,7 +288,8 @@ export function DiscordPanel({ userId }: { userId: string }) {
 
   const levelText = typeof connection?.level === "number" ? String(connection.level) : "—";
   const xpText = typeof connection?.xp === "number" ? String(connection.xp) : "—";
-  const messageCountText = typeof connection?.messageCount === "number" ? String(connection.messageCount) : "—";
+  const messageCountText =
+    typeof connection?.messageCount === "number" ? String(connection.messageCount) : "—";
 
   const premiumText = !connection
     ? "Not connected"
@@ -235,12 +322,22 @@ export function DiscordPanel({ userId }: { userId: string }) {
         </span>
       </div>
 
-      {connectionQuery.isPending ? (
-        <div className="mt-6 h-32 animate-pulse rounded-2xl border border-glass-border" aria-label="Loading Discord status" />
+      {emailVerified && connectionQuery.isPending ? (
+        <div
+          className="mt-6 h-32 animate-pulse rounded-2xl border border-glass-border"
+          aria-label="Loading Discord status"
+        />
       ) : connectionQuery.isError ? (
         <div className="mt-4">
-          <p className="text-muted-foreground">We couldn't load your Discord link status right now.</p>
-          <Button variant="glass" size="xl" className="mt-4" onClick={() => connectionQuery.refetch()}>
+          <p className="text-muted-foreground">
+            We couldn't load your Discord link status right now.
+          </p>
+          <Button
+            variant="glass"
+            size="xl"
+            className="mt-4"
+            onClick={() => connectionQuery.refetch()}
+          >
             Try again
           </Button>
         </div>
@@ -271,14 +368,44 @@ export function DiscordPanel({ userId }: { userId: string }) {
                     {connection.globalName ?? connection.username}
                   </p>
                   <p className="break-all text-sm text-muted-foreground">@{connection.username}</p>
-                  <p className="break-all text-xs text-muted-foreground">Discord ID {connection.discordUserId}</p>
+                  <p className="break-all text-xs text-muted-foreground">
+                    Discord ID {connection.discordUserId}
+                  </p>
+                  {freeCityPlayerId && (
+                    <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+                      <span className="font-bold uppercase tracking-[0.14em] text-electric">
+                        Permanent Free City Player ID:
+                      </span>
+                      <code className="rounded-lg border border-electric/35 bg-electric/10 px-2.5 py-0.5 font-mono text-xs font-bold text-foreground">
+                        {freeCityPlayerId}
+                      </code>
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyFreeCityPlayerId()}
+                        className="inline-flex cursor-pointer items-center gap-1 text-[11px] font-semibold text-amber-300 hover:underline"
+                      >
+                        {copiedFcId ? (
+                          <Check className="h-3.5 w-3.5" />
+                        ) : (
+                          <Copy className="h-3.5 w-3.5" />
+                        )}
+                        {copiedFcId ? "Copied" : "Copy"}
+                      </button>
+                      <span className="text-[11px] text-muted-foreground">
+                        (Permanent &amp; immutable across Discord username changes)
+                      </span>
+                    </div>
+                  )}
                 </>
               ) : (
                 <>
-                  <p className="text-base font-semibold text-foreground">Discord Username: Not connected</p>
+                  <p className="text-base font-semibold text-foreground">
+                    Discord Username: Not connected
+                  </p>
                   <p className="mt-1 text-sm text-muted-foreground">
-                    Connect your Discord account with OAuth2 to verify your Free City server membership and retrieve
-                    your roles, XP, level, Premium subscription, and AI access.
+                    Connect your Discord account with OAuth2 to generate your permanent Free City
+                    Player ID (<code className="text-foreground">FC-&#123;DiscordID&#125;</code>)
+                    and verify your server roles, XP, level, Premium subscription, and AI access.
                   </p>
                 </>
               )}
@@ -287,18 +414,40 @@ export function DiscordPanel({ userId }: { userId: string }) {
 
           <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             <StatusRow
+              label="Permanent Player ID"
+              value={freeCityPlayerId ?? "Generated on Discord link"}
+              tone={freeCityPlayerId ? "good" : "neutral"}
+              detail={
+                freeCityPlayerId
+                  ? "Locked to Discord User ID (read-only)"
+                  : "Format: FC-{DISCORD_USER_ID}"
+              }
+            />
+            <StatusRow
               label="Connection status"
               value={connection ? "Connected" : "NOT CONNECTED"}
               tone={connection ? "good" : "neutral"}
-              detail={connection ? `Linked ${formatFirestoreDate(connection.connectedAt)}` : "Manual OAuth required"}
+              detail={
+                connection
+                  ? `Linked ${formatFirestoreDate(connection.connectedAt)}`
+                  : "Manual OAuth required"
+              }
             />
             <StatusRow
               label="Free City server"
               {...(connection
                 ? serverStatus(connection)
-                : { value: "Not verified yet", tone: "neutral" as const, detail: "Connect Discord first" })}
+                : {
+                    value: "Not verified yet",
+                    tone: "neutral" as const,
+                    detail: "Connect Discord first",
+                  })}
             />
-            <StatusRow label="Discord roles" value={rolesText} tone={connection?.roles?.length ? "good" : "neutral"} />
+            <StatusRow
+              label="Discord roles"
+              value={rolesText}
+              tone={connection?.roles?.length ? "good" : "neutral"}
+            />
             <StatusRow
               label="Level"
               value={levelText}
@@ -321,7 +470,11 @@ export function DiscordPanel({ userId }: { userId: string }) {
               label="Premium subscription"
               value={premiumText}
               tone={connection?.premiumActive ? "good" : "neutral"}
-              detail={connection?.premiumExpiresAt ? `Expires ${formatFirestoreDate(connection.premiumExpiresAt)}` : syncDetail}
+              detail={
+                connection?.premiumExpiresAt
+                  ? `Expires ${formatFirestoreDate(connection.premiumExpiresAt)}`
+                  : syncDetail
+              }
             />
             <StatusRow
               label="AI access"
@@ -375,7 +528,9 @@ export function DiscordPanel({ userId }: { userId: string }) {
           </>
         )}
 
-        {!isMember && <DiscordButton className="w-full sm:w-auto">Join Free City Discord</DiscordButton>}
+        {!isMember && (
+          <DiscordButton className="w-full sm:w-auto">Join Free City Discord</DiscordButton>
+        )}
       </div>
     </div>
   );

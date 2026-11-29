@@ -10,17 +10,17 @@ export function PageIntro({
   children?: ReactNode;
 }) {
   return (
-    <section className="mx-auto max-w-4xl px-5 pb-24 pt-32 md:px-8 md:pt-44">
-      <p className="animate-fade-up text-xs font-bold uppercase tracking-[0.4em] text-electric">
+    <section className="mx-auto max-w-5xl px-5 pb-24 pt-28 md:px-8 md:pt-36">
+      <p className="animate-fade-up text-xs font-bold uppercase tracking-[0.4em] text-gold">
         {eyebrow}
       </p>
       <h1
-        className="animate-fade-up hero-title mt-4 font-display text-5xl font-black uppercase leading-[0.9] md:text-7xl"
-        style={{ animationDelay: "100ms" }}
+        className="animate-fade-up hero-title mt-3 text-balance font-display text-5xl font-black uppercase leading-[0.9] md:text-7xl"
+        style={{ animationDelay: "80ms" }}
       >
         {title}
       </h1>
-      <div className="animate-fade-up mt-10" style={{ animationDelay: "200ms" }}>
+      <div className="animate-fade-up mt-10" style={{ animationDelay: "160ms" }}>
         {children}
       </div>
     </section>
@@ -29,12 +29,9 @@ export function PageIntro({
 
 export function ComingSoonPanel({ text }: { text: string }) {
   return (
-    <div className="glass rounded-2xl p-6 md:p-10">
-      <span className="inline-flex items-center gap-2 rounded-full border border-neon/40 px-3 py-1 text-[11px] font-bold uppercase tracking-[0.25em] text-neon">
-        <span className="h-1.5 w-1.5 rounded-full bg-neon animate-neon-pulse" />
-        Coming soon
-      </span>
-      <p className="mt-5 text-base leading-relaxed text-muted-foreground md:text-lg">{text}</p>
+    <div className="glass-obsidian rounded-2xl border border-white/12 p-6 md:p-8">
+      <p className="text-[11px] font-bold uppercase tracking-[0.28em] text-electric">Coming soon</p>
+      <p className="mt-3 text-base leading-relaxed text-muted-foreground md:text-lg">{text}</p>
     </div>
   );
 }

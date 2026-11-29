@@ -1,32 +1,51 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { sendEmailVerification } from "firebase/auth";
 import {
   Activity,
   ArrowUpRight,
   Banknote,
   CalendarDays,
+  Check,
+  ClipboardList,
   Coins,
+  Copy,
   Crown,
   FileText,
   Gamepad2,
   Mail,
+  Radio,
+  ReceiptText,
+  RefreshCw,
   ScrollText,
   ShieldCheck,
   Sparkles,
   UserRound,
 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
+import chopperArtwork from "@/assets/images/freecity_hero_chopper_1795942595685.jpg";
+import { VerifiedCheckBadge } from "@/components/badges/VerifiedCheckBadge";
 import { DiscordButton } from "@/components/site/DiscordButton";
 import { DiscordIcon } from "@/components/site/DiscordIcon";
 import { DiscordPanel } from "@/components/site/DiscordPanel";
 import { Button } from "@/components/ui/button";
 import { profileInitials, useMemberProfile } from "@/hooks/use-member-profile";
+import { resolveMemberIdentity } from "@/lib/badges";
+import { startDiscordOAuth } from "@/lib/discord-client";
 import {
+  auth,
   fetchDiscordConnection,
   fetchMemberApplications,
+  fetchMemberPlayerIdentity,
   fetchPublishedEvents,
   formatFirestoreDate,
+  isAdminUser,
 } from "@/lib/firebase";
 import { DISCORD_INVITE_URL } from "@/lib/site-links";
+import { formatFreeCityPlayerId } from "@/lib/topup-system";
+
+const CONNECT_DISCORD_FLAG_KEY = "fc_connect_discord_after_login";
 
 export const Route = createFileRoute("/_authenticated/dashboard/")({
   head: () => ({
@@ -69,15 +88,32 @@ type ActivityEntry = {
 
 function DashboardHome() {
   const { user } = Route.useRouteContext();
+  const queryClient = useQueryClient();
   const profileQuery = useMemberProfile(user);
+  const autoConnectRanRef = useRef(false);
+
+  const [copiedUid, setCopiedUid] = useState(false);
+  const [copiedPlayerId, setCopiedPlayerId] = useState(false);
+  const [sendingVerify, setSendingVerify] = useState(false);
+  const [checkingVerify, setCheckingVerify] = useState(false);
+
+  const isVerified = user.emailVerified === true;
 
   const connectionQuery = useQuery({
     queryKey: ["discord-connection", user.uid],
+    enabled: isVerified,
     queryFn: () => fetchDiscordConnection(user.uid),
+  });
+
+  const playerIdentityQuery = useQuery({
+    queryKey: ["player-identity", user.uid],
+    enabled: isVerified,
+    queryFn: () => fetchMemberPlayerIdentity(user.uid),
   });
 
   const applicationsQuery = useQuery({
     queryKey: ["applications", user.uid],
+    enabled: isVerified,
     queryFn: () => fetchMemberApplications(user.uid),
   });
 
@@ -88,11 +124,57 @@ function DashboardHome() {
 
   const profile = profileQuery.data;
   const connection = connectionQuery.data ?? null;
+  const freeCityPlayerId =
+    playerIdentityQuery.data?.freeCityPlayerId ??
+    connection?.freeCityPlayerId ??
+    formatFreeCityPlayerId(connection?.discordUserId);
+  const isAdmin = isAdminUser(user, profile);
   const applications = applicationsQuery.data ?? [];
   const events = eventsQuery.data ?? [];
 
+  // Optional automatic Discord OAuth handoff when arriving from /login#discord
+  useEffect(() => {
+    if (
+      typeof window === "undefined" ||
+      autoConnectRanRef.current ||
+      !isVerified ||
+      connectionQuery.isPending ||
+      connection
+    ) {
+      return;
+    }
+    const shouldConnect = window.sessionStorage.getItem(CONNECT_DISCORD_FLAG_KEY) === "1";
+    if (!shouldConnect) return;
+
+    autoConnectRanRef.current = true;
+    window.sessionStorage.removeItem(CONNECT_DISCORD_FLAG_KEY);
+
+    void startDiscordOAuth(user)
+      .then((res) => {
+        if (res.url) {
+          window.location.assign(res.url);
+        }
+      })
+      .catch((err) => {
+        toast.error(err instanceof Error ? err.message : "Could not launch Discord link.");
+      });
+  }, [connection, connectionQuery.isPending, isVerified, user]);
+
   const displayName =
     profile?.fullName || user.displayName || profile?.email || user.email || "Member";
+
+  const avatarUrl = connection?.avatarUrl || profile?.avatarUrl || user.photoURL || null;
+
+  const memberIdentity = resolveMemberIdentity({
+    uid: user.uid,
+    email: profile?.email || user.email || "",
+    displayName,
+    emailVerified: user.emailVerified === true,
+    accountCreatedAt: user.metadata?.creationTime,
+    profile: profile ?? null,
+    discordConnection: connection,
+    applications,
+  });
 
   const hasNumericXp = typeof connection?.xp === "number";
   const hasNumericLevel = typeof connection?.level === "number";
@@ -100,46 +182,50 @@ function DashboardHome() {
   const hasApplicationsOrEvents = applications.length > 0 || events.length > 0;
 
   const googleStatusValue = user.emailVerified ? "Connected & Verified" : "Connected";
-  const googleDetail = profile?.email || user.email || "Signed in via Google";
+  const googleDetail = profile?.email || user.email || "Signed in via Firebase";
 
-  const discordStatusValue = connectionQuery.isPending
-    ? "Checking…"
-    : connection
-      ? `Connected (${connection.globalName ?? connection.username})`
-      : "Not Connected";
-  const discordDetail = connectionQuery.isPending
-    ? "Looking up Discord link"
-    : connection
-      ? connection.guildStatus === "member"
-        ? "Verified member of the Free City Discord server"
-        : connection.guildStatus === "not_member"
-          ? "Linked, not currently in the Free City Discord server"
-          : "Linked — server membership check pending"
-      : "Connect your Discord account below to sync roles and server status";
+  const discordStatusValue =
+    isVerified && connectionQuery.isPending
+      ? "Checking…"
+      : connection
+        ? `Connected (${connection.globalName ?? connection.username})`
+        : "Not Connected";
+  const discordDetail =
+    isVerified && connectionQuery.isPending
+      ? "Looking up Discord link"
+      : connection
+        ? connection.guildStatus === "member"
+          ? "Verified member of the Free City Discord server"
+          : connection.guildStatus === "not_member"
+            ? "Linked, not currently in the Free City Discord server"
+            : "Linked — server membership check pending"
+        : "Connect your Discord account below to sync roles and server status";
 
-  const membershipStatusValue = connectionQuery.isPending
-    ? "Checking…"
-    : connection?.guildStatus === "member"
-      ? connection.guildPending
-        ? "Joined · Rules Screening Pending"
-        : "Active Free City Member"
-      : "Website Member";
+  const membershipStatusValue =
+    isVerified && connectionQuery.isPending
+      ? "Checking…"
+      : connection?.guildStatus === "member"
+        ? connection.guildPending
+          ? "Joined · Rules Screening Pending"
+          : "Active Free City Member"
+        : "Website Member";
   const membershipDetail =
     profile?.createdAt !== undefined
       ? `Member since ${formatFirestoreDate(profile.createdAt)}`
       : "Signed in to Free City Organization";
 
-  const vipStatusValue = connectionQuery.isPending
-    ? "Checking…"
-    : !connection
-      ? "Discord Not Connected"
-      : typeof connection.premiumActive === "boolean"
-        ? connection.premiumActive
-          ? connection.premiumTier
-            ? `Active · ${connection.premiumTier}`
-            : "Active"
-          : "Standard Access"
-        : connection.vipStatus || "Not synchronized yet";
+  const vipStatusValue =
+    isVerified && connectionQuery.isPending
+      ? "Checking…"
+      : !connection
+        ? "Discord Not Connected"
+        : typeof connection.premiumActive === "boolean"
+          ? connection.premiumActive
+            ? connection.premiumTier
+              ? `Active · ${connection.premiumTier}`
+              : "Active"
+            : "Standard Access"
+          : connection.vipStatus || "Not synchronized yet";
   const vipDetail = !connection
     ? "Connect Discord to check synced VIP & AI status"
     : connection.premiumExpiresAt
@@ -150,14 +236,69 @@ function DashboardHome() {
           : "AI Access: Not enabled"
         : "Synced via Free City Railway bot when configured";
 
-  // Build Recent Activity strictly from real persisted timestamps
+  async function handleCopyUid() {
+    try {
+      await navigator.clipboard.writeText(user.uid);
+      setCopiedUid(true);
+      toast.success("Website Account UID copied.");
+      setTimeout(() => setCopiedUid(false), 2000);
+    } catch {
+      toast.error("Could not copy Account UID.");
+    }
+  }
+
+  async function handleCopyPlayerId() {
+    if (!freeCityPlayerId) return;
+    try {
+      await navigator.clipboard.writeText(freeCityPlayerId);
+      setCopiedPlayerId(true);
+      toast.success("Permanent Free City Player ID copied.");
+      setTimeout(() => setCopiedPlayerId(false), 2000);
+    } catch {
+      toast.error("Could not copy Free City Player ID.");
+    }
+  }
+
+  async function handleResendVerification() {
+    const currentUser = auth.currentUser;
+    if (!currentUser) return;
+    setSendingVerify(true);
+    try {
+      await sendEmailVerification(currentUser);
+      toast.success("Verification email sent. Check your inbox and spam folder.");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not send verification email.");
+    } finally {
+      setSendingVerify(false);
+    }
+  }
+
+  async function handleCheckVerification() {
+    const currentUser = auth.currentUser;
+    if (!currentUser) return;
+    setCheckingVerify(true);
+    try {
+      await currentUser.reload();
+      await queryClient.invalidateQueries();
+      if (auth.currentUser?.emailVerified) {
+        toast.success("Email verified! Full Free City member access unlocked.");
+      } else {
+        toast.info("Email not verified yet. Open the verification link sent to your inbox.");
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not check verification status.");
+    } finally {
+      setCheckingVerify(false);
+    }
+  }
+
   const activityEntries: ActivityEntry[] = [];
 
   if (profile?.createdAt) {
     activityEntries.push({
       id: "profile-created",
       title: "Free City account registered",
-      detail: profile.email ? `Signed in with ${profile.email}` : "Google member profile created",
+      detail: profile.email ? `Signed in with ${profile.email}` : "Citizen profile created",
       dateLabel: formatFirestoreDate(profile.createdAt),
       sortMs: toSortMillis(profile.createdAt),
     });
@@ -200,14 +341,50 @@ function DashboardHome() {
 
   return (
     <section className="space-y-8 pb-10">
-      {/* 1. Welcome to Free City Hero Banner Card */}
+      {/* Unverified Email Action Notice */}
+      {!isVerified && (
+        <div className="glass-obsidian flex flex-col justify-between gap-4 rounded-2xl border border-amber-400/45 bg-amber-500/10 p-5 sm:flex-row sm:items-center">
+          <div>
+            <p className="text-xs font-bold uppercase tracking-[0.2em] text-amber-300">
+              Email Verification Pending
+            </p>
+            <p className="mt-1 text-sm text-zinc-200">
+              Verify <span className="font-semibold text-foreground">{user.email}</span> to enable
+              Discord linking, Paystack VIP / FC checkouts, and badge synchronization.
+            </p>
+          </div>
+          <div className="flex shrink-0 flex-wrap gap-2">
+            <Button
+              type="button"
+              variant="gold"
+              size="default"
+              disabled={sendingVerify}
+              onClick={() => void handleResendVerification()}
+            >
+              {sendingVerify ? "Sending…" : "Resend Verification"}
+            </Button>
+            <Button
+              type="button"
+              variant="glass"
+              size="default"
+              disabled={checkingVerify}
+              onClick={() => void handleCheckVerification()}
+            >
+              <RefreshCw className={checkingVerify ? "h-4 w-4 animate-spin" : "h-4 w-4"} />
+              I&apos;ve Verified
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {/* 1. Welcome to Free City Hero Overview */}
       {profileQuery.isPending ? (
         <div
-          className="glass-neon h-48 animate-pulse rounded-3xl"
+          className="glass-obsidian h-48 animate-pulse rounded-3xl"
           aria-label="Loading your dashboard"
         />
       ) : profileQuery.isError ? (
-        <div className="glass-neon rounded-3xl p-6 md:p-8">
+        <div className="glass-obsidian rounded-3xl p-6 md:p-8">
           <p className="text-muted-foreground">
             We couldn&apos;t load your member dashboard right now.
           </p>
@@ -216,40 +393,111 @@ function DashboardHome() {
           </Button>
         </div>
       ) : (
-        <div className="animate-fade-up glass-neon relative overflow-hidden rounded-3xl p-6 md:p-8">
+        <div className="animate-fade-up glass-obsidian relative overflow-hidden rounded-3xl border border-neon/35 p-6 md:p-8">
+          <img
+            src={chopperArtwork}
+            alt=""
+            aria-hidden
+            className="pointer-events-none absolute inset-0 h-full w-full object-cover object-center opacity-20"
+          />
           <div
             aria-hidden
-            className="pointer-events-none absolute -right-24 -top-24 h-64 w-64 rounded-full bg-neon-pink/15 blur-3xl"
+            className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#06040b]/95 via-[#06040b]/82 to-[#06040b]/65"
           />
-          <div className="relative flex flex-col justify-between gap-6 lg:flex-row lg:items-center">
+
+          <div className="relative z-10 flex flex-col justify-between gap-6 lg:flex-row lg:items-center">
             <div className="flex flex-col items-start gap-5 sm:flex-row sm:items-center">
-              {profile?.avatarUrl || user.photoURL ? (
+              {avatarUrl ? (
                 <img
-                  src={profile?.avatarUrl || user.photoURL || ""}
+                  src={avatarUrl}
                   alt={`${displayName}'s profile picture`}
                   referrerPolicy="no-referrer"
-                  width={80}
-                  height={80}
-                  className="h-20 w-20 shrink-0 rounded-2xl border border-neon-pink/60 object-cover shadow-neon-pink"
+                  width={84}
+                  height={84}
+                  className="h-20 w-20 shrink-0 rounded-2xl border border-gold/55 object-cover shadow-gold"
                 />
               ) : (
                 <span className="flex h-20 w-20 shrink-0 items-center justify-center rounded-2xl bg-gradient-neon font-display text-3xl font-black text-primary-foreground shadow-neon">
                   {profileInitials(displayName)}
                 </span>
               )}
+
               <div className="min-w-0">
-                <p className="text-xs font-bold uppercase tracking-[0.38em] text-neon-pink">
+                <p className="text-xs font-bold uppercase tracking-[0.38em] text-gold">
                   Welcome to Free City
                 </p>
-                <h1 className="hero-title mt-1.5 text-balance break-words font-display text-4xl font-black uppercase leading-[0.92] md:text-5xl">
-                  {displayName}
-                </h1>
-                <p className="mt-2.5 text-sm text-muted-foreground">
-                  {user.email ?? "Signed in"} ·{" "}
+                <div className="mt-1.5 flex flex-wrap items-center gap-2.5">
+                  <h1 className="hero-title text-balance break-words font-display text-4xl font-black uppercase leading-[0.92] md:text-5xl">
+                    {displayName}
+                  </h1>
+                  <VerifiedCheckBadge verified={user.emailVerified === true} size="md" />
+                </div>
+                <p className="mt-2 text-sm text-zinc-300">
+                  {connection ? `@${connection.username} · ` : ""}
+                  Role:{" "}
+                  <span className="font-semibold text-foreground">
+                    {memberIdentity.roleLabel}
+                  </span>{" "}
+                  ·{" "}
                   {profile?.createdAt
                     ? `Member since ${formatFirestoreDate(profile.createdAt)}`
                     : "Active Member Session"}
                 </p>
+
+                {/* Permanent Free City Player ID & Website Account UID */}
+                <div className="mt-2.5 space-y-1.5 text-xs text-muted-foreground">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-bold uppercase tracking-[0.16em] text-gold">
+                      Free City Player ID:
+                    </span>
+                    {freeCityPlayerId ? (
+                      <>
+                        <code className="rounded-lg border border-gold/35 bg-gold/10 px-2.5 py-0.5 font-mono text-[11px] font-bold text-foreground">
+                          {freeCityPlayerId}
+                        </code>
+                        <button
+                          type="button"
+                          onClick={() => void handleCopyPlayerId()}
+                          aria-label="Copy Permanent Free City Player ID"
+                          className="inline-flex cursor-pointer items-center gap-1 text-[11px] font-semibold text-gold hover:underline"
+                        >
+                          {copiedPlayerId ? (
+                            <Check className="h-3.5 w-3.5" />
+                          ) : (
+                            <Copy className="h-3.5 w-3.5" />
+                          )}
+                          {copiedPlayerId ? "Copied" : "Copy"}
+                        </button>
+                      </>
+                    ) : (
+                      <span className="text-[11px] text-amber-200">
+                        Connect Discord below to mint your permanent FC-ID
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-bold uppercase tracking-[0.16em] text-electric">
+                      Website Account UID:
+                    </span>
+                    <code className="rounded-lg border border-white/10 bg-black/45 px-2.5 py-0.5 font-mono text-[11px] text-foreground">
+                      {user.uid}
+                    </code>
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyUid()}
+                      aria-label="Copy Website Account UID"
+                      className="inline-flex cursor-pointer items-center gap-1 text-[11px] font-semibold text-electric hover:underline"
+                    >
+                      {copiedUid ? (
+                        <Check className="h-3.5 w-3.5" />
+                      ) : (
+                        <Copy className="h-3.5 w-3.5" />
+                      )}
+                      {copiedUid ? "Copied" : "Copy"}
+                    </button>
+                  </div>
+                </div>
               </div>
             </div>
 
@@ -282,9 +530,9 @@ function DashboardHome() {
         </div>
       )}
 
-      {/* 2. Core Account & Membership Overview Cards */}
+      {/* 2. Player Account & Membership Overview Cards */}
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <article className="glass-neon rounded-2xl p-5 transition-all duration-300 hover:-translate-y-0.5 hover:border-neon-pink/70 hover:shadow-neon-pink">
+        <article className="glass-obsidian rounded-2xl border border-white/12 p-5 transition-all duration-300 hover:-translate-y-0.5 hover:border-electric/60">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-bold uppercase tracking-[0.2em] text-muted-foreground">
               Discord Status
@@ -295,10 +543,10 @@ function DashboardHome() {
           <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">{discordDetail}</p>
         </article>
 
-        <article className="glass-neon rounded-2xl p-5 transition-all duration-300 hover:-translate-y-0.5 hover:border-neon-pink/70 hover:shadow-neon-pink">
+        <article className="glass-obsidian rounded-2xl border border-white/12 p-5 transition-all duration-300 hover:-translate-y-0.5 hover:border-electric/60">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-bold uppercase tracking-[0.2em] text-muted-foreground">
-              Google Account
+              Email &amp; Auth Status
             </span>
             <Mail className="h-5 w-5 shrink-0 text-electric" />
           </div>
@@ -308,43 +556,43 @@ function DashboardHome() {
           </p>
         </article>
 
-        <article className="glass-neon rounded-2xl p-5 transition-all duration-300 hover:-translate-y-0.5 hover:border-neon-pink/70 hover:shadow-neon-pink">
+        <article className="glass-obsidian rounded-2xl border border-white/12 p-5 transition-all duration-300 hover:-translate-y-0.5 hover:border-neon/60">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-bold uppercase tracking-[0.2em] text-muted-foreground">
               Free City Membership
             </span>
-            <ShieldCheck className="h-5 w-5 shrink-0 text-neon-pink" />
+            <ShieldCheck className="h-5 w-5 shrink-0 text-neon" />
           </div>
           <p className="mt-3 text-lg font-bold text-foreground">{membershipStatusValue}</p>
           <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">{membershipDetail}</p>
         </article>
 
-        <article className="glass-neon rounded-2xl p-5 transition-all duration-300 hover:-translate-y-0.5 hover:border-neon-pink/70 hover:shadow-neon-pink">
+        <article className="glass-gold rounded-2xl p-5 transition-all duration-300 hover:-translate-y-0.5 hover:border-gold/70">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-bold uppercase tracking-[0.2em] text-muted-foreground">
+            <span className="text-xs font-bold uppercase tracking-[0.2em] text-gold">
               VIP Membership
             </span>
-            <Crown className="h-5 w-5 shrink-0 text-neon-pink" />
+            <Crown className="h-5 w-5 shrink-0 text-gold" />
           </div>
           <p className="mt-3 text-lg font-bold text-foreground">{vipStatusValue}</p>
           <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">{vipDetail}</p>
         </article>
       </div>
 
-      {/* 3. Real XP / Level & Applications / Events Summaries (Rendered ONLY when real data exists) */}
+      {/* 3. Real XP / Level & Applications / Events Summaries */}
       {(hasRealProgression || hasApplicationsOrEvents) && (
         <div className="grid gap-4 lg:grid-cols-2">
           {hasRealProgression && (
-            <div className="glass-neon rounded-3xl p-6">
+            <div className="glass-obsidian rounded-3xl border border-white/12 p-6">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="flex items-center gap-2.5 font-display text-2xl font-extrabold uppercase tracking-wide text-foreground">
-                  <Sparkles className="h-5 w-5 text-neon-pink" /> Level &amp; XP Progress
+                  <Sparkles className="h-5 w-5 text-gold" /> Level &amp; XP Progress
                 </h2>
                 <span className="text-xs text-muted-foreground">Synced from Free City Bot</span>
               </div>
               <dl className="mt-5 grid gap-3 sm:grid-cols-3">
                 {hasNumericLevel && (
-                  <div className="rounded-2xl border border-glass-border p-4">
+                  <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-4">
                     <dt className="text-xs font-bold uppercase tracking-[0.2em] text-muted-foreground">
                       Level
                     </dt>
@@ -354,7 +602,7 @@ function DashboardHome() {
                   </div>
                 )}
                 {hasNumericXp && (
-                  <div className="rounded-2xl border border-glass-border p-4">
+                  <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-4">
                     <dt className="text-xs font-bold uppercase tracking-[0.2em] text-muted-foreground">
                       XP
                     </dt>
@@ -364,7 +612,7 @@ function DashboardHome() {
                   </div>
                 )}
                 {typeof connection?.messageCount === "number" && (
-                  <div className="rounded-2xl border border-glass-border p-4">
+                  <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-4">
                     <dt className="text-xs font-bold uppercase tracking-[0.2em] text-muted-foreground">
                       Messages
                     </dt>
@@ -378,7 +626,7 @@ function DashboardHome() {
           )}
 
           {hasApplicationsOrEvents && (
-            <div className="glass-neon rounded-3xl p-6">
+            <div className="glass-obsidian rounded-3xl border border-white/12 p-6">
               <h2 className="flex items-center gap-2.5 font-display text-2xl font-extrabold uppercase tracking-wide text-foreground">
                 <CalendarDays className="h-5 w-5 text-electric" /> Applications &amp; Events
               </h2>
@@ -386,7 +634,7 @@ function DashboardHome() {
                 {applications.length > 0 && (
                   <Link
                     to="/dashboard/applications"
-                    className="group rounded-2xl border border-glass-border p-4 transition-all hover:border-neon-pink/60 hover:bg-white/5"
+                    className="group rounded-2xl border border-white/10 bg-white/[0.02] p-4 transition-all hover:border-neon/60 hover:bg-white/5"
                   >
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-bold uppercase tracking-[0.2em] text-muted-foreground">
@@ -406,13 +654,13 @@ function DashboardHome() {
                 {events.length > 0 && (
                   <Link
                     to="/dashboard/events"
-                    className="group rounded-2xl border border-glass-border p-4 transition-all hover:border-neon-pink/60 hover:bg-white/5"
+                    className="group rounded-2xl border border-white/10 bg-white/[0.02] p-4 transition-all hover:border-gold/60 hover:bg-white/5"
                   >
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-bold uppercase tracking-[0.2em] text-muted-foreground">
                         Published Events
                       </span>
-                      <CalendarDays className="h-4 w-4 text-neon-pink" />
+                      <CalendarDays className="h-4 w-4 text-gold" />
                     </div>
                     <p className="mt-2 font-display text-3xl font-black text-foreground tabular-nums">
                       {events.length}
@@ -428,46 +676,44 @@ function DashboardHome() {
         </div>
       )}
 
-      {/* 4. Prominent Quick Action Cards */}
-      <div className="animate-fade-up glass rounded-3xl p-6 md:p-8">
+      {/* 4. Quick Access Action Cards */}
+      <div className="animate-fade-up glass-obsidian rounded-3xl border border-white/12 p-6 md:p-8">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <p className="text-xs font-bold uppercase tracking-[0.35em] text-electric">
-              Fast Access
-            </p>
+            <p className="text-xs font-bold uppercase tracking-[0.35em] text-gold">Fast Access</p>
             <h2 className="mt-1 font-display text-2xl font-extrabold uppercase tracking-wide md:text-3xl">
               Quick Actions
             </h2>
           </div>
           <p className="text-sm text-muted-foreground">
-            Jump directly to top-ups, VIP access, game setup, or Discord.
+            Jump directly to top-ups, VIP membership, game setup, events, or Discord.
           </p>
         </div>
 
         <div className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
           <Link
             to="/dashboard/top-up"
-            className="glass-neon group flex min-h-[124px] flex-col justify-between rounded-2xl p-5 transition-all duration-300 hover:-translate-y-1 hover:border-neon-pink/80 hover:shadow-neon-pink"
+            className="glass-obsidian group flex min-h-[124px] flex-col justify-between rounded-2xl border border-white/12 p-5 transition-all duration-300 hover:-translate-y-1 hover:border-gold/70 hover:shadow-gold"
           >
             <div className="flex items-center justify-between">
-              <span className="flex h-10 w-10 items-center justify-center rounded-xl border border-neon/40 bg-neon/15 text-electric">
+              <span className="flex h-10 w-10 items-center justify-center rounded-xl border border-gold/40 bg-gold/15 text-gold">
                 <Coins className="h-5 w-5" />
               </span>
-              <ArrowUpRight className="h-4 w-4 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-neon-pink" />
+              <ArrowUpRight className="h-4 w-4 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-gold" />
             </div>
             <div className="mt-4">
               <h3 className="font-display text-xl font-extrabold uppercase tracking-wide text-foreground">
                 Game Top-up
               </h3>
               <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                Check account readiness &amp; packs.
+                8 official FC packs via Paystack.
               </p>
             </div>
           </Link>
 
           <Link
             to="/dashboard/cash-top-up"
-            className="glass-neon group flex min-h-[124px] flex-col justify-between rounded-2xl p-5 transition-all duration-300 hover:-translate-y-1 hover:border-neon-pink/80 hover:shadow-neon-pink"
+            className="glass-obsidian group flex min-h-[124px] flex-col justify-between rounded-2xl border border-white/12 p-5 transition-all duration-300 hover:-translate-y-1 hover:border-neon/70 hover:shadow-neon"
           >
             <div className="flex items-center justify-between">
               <span className="flex h-10 w-10 items-center justify-center rounded-xl border border-neon-pink/40 bg-neon-pink/15 text-neon-pink">
@@ -480,40 +726,40 @@ function DashboardHome() {
                 Cash Top-up
               </h3>
               <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                Prepare citizen wallet top-ups.
+                Citizen wallet readiness &amp; links.
               </p>
             </div>
           </Link>
 
           <Link
             to="/dashboard/vip"
-            className="glass-neon group flex min-h-[124px] flex-col justify-between rounded-2xl p-5 transition-all duration-300 hover:-translate-y-1 hover:border-neon-pink/80 hover:shadow-neon-pink"
+            className="glass-gold group flex min-h-[124px] flex-col justify-between rounded-2xl p-5 transition-all duration-300 hover:-translate-y-1 hover:border-gold/85"
           >
             <div className="flex items-center justify-between">
-              <span className="flex h-10 w-10 items-center justify-center rounded-xl border border-neon/40 bg-neon/15 text-neon-pink">
+              <span className="flex h-10 w-10 items-center justify-center rounded-xl border border-gold/50 bg-gold/20 text-gold">
                 <Crown className="h-5 w-5" />
               </span>
-              <ArrowUpRight className="h-4 w-4 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-neon-pink" />
+              <ArrowUpRight className="h-4 w-4 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-gold" />
             </div>
             <div className="mt-4">
               <h3 className="font-display text-xl font-extrabold uppercase tracking-wide text-foreground">
                 VIP Membership
               </h3>
               <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                Synced Premium &amp; AI access.
+                Bronze, Silver, Gold &amp; Jet Titans.
               </p>
             </div>
           </Link>
 
           <Link
             to="/dashboard/game"
-            className="glass-neon group flex min-h-[124px] flex-col justify-between rounded-2xl p-5 transition-all duration-300 hover:-translate-y-1 hover:border-neon-pink/80 hover:shadow-neon-pink"
+            className="glass-obsidian group flex min-h-[124px] flex-col justify-between rounded-2xl border border-white/12 p-5 transition-all duration-300 hover:-translate-y-1 hover:border-electric/70 hover:shadow-electric"
           >
             <div className="flex items-center justify-between">
               <span className="flex h-10 w-10 items-center justify-center rounded-xl border border-electric/40 bg-electric/15 text-electric">
                 <Gamepad2 className="h-5 w-5" />
               </span>
-              <ArrowUpRight className="h-4 w-4 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-neon-pink" />
+              <ArrowUpRight className="h-4 w-4 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-electric" />
             </div>
             <div className="mt-4">
               <h3 className="font-display text-xl font-extrabold uppercase tracking-wide text-foreground">
@@ -525,17 +771,59 @@ function DashboardHome() {
             </div>
           </Link>
 
+          <Link
+            to="/dashboard/transactions"
+            className="glass-obsidian group flex min-h-[124px] flex-col justify-between rounded-2xl border border-white/12 p-5 transition-all duration-300 hover:-translate-y-1 hover:border-electric/70 hover:shadow-electric"
+          >
+            <div className="flex items-center justify-between">
+              <span className="flex h-10 w-10 items-center justify-center rounded-xl border border-electric/40 bg-electric/15 text-electric">
+                <ReceiptText className="h-5 w-5" />
+              </span>
+              <ArrowUpRight className="h-4 w-4 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-electric" />
+            </div>
+            <div className="mt-4">
+              <h3 className="font-display text-xl font-extrabold uppercase tracking-wide text-foreground">
+                Receipts &amp; Orders
+              </h3>
+              <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                24h delivery tracker &amp; PDF receipts.
+              </p>
+            </div>
+          </Link>
+
+          {isAdmin && (
+            <Link
+              to="/dashboard/admin-orders"
+              className="glass-gold group flex min-h-[124px] flex-col justify-between rounded-2xl p-5 transition-all duration-300 hover:-translate-y-1 hover:border-gold/85"
+            >
+              <div className="flex items-center justify-between">
+                <span className="flex h-10 w-10 items-center justify-center rounded-xl border border-gold/50 bg-gold/20 text-gold">
+                  <ClipboardList className="h-5 w-5" />
+                </span>
+                <ArrowUpRight className="h-4 w-4 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-gold" />
+              </div>
+              <div className="mt-4">
+                <h3 className="font-display text-xl font-extrabold uppercase tracking-wide text-foreground">
+                  Admin Orders Queue
+                </h3>
+                <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                  Deliver top-ups, resend receipts &amp; logs.
+                </p>
+              </div>
+            </Link>
+          )}
+
           <a
             href={DISCORD_INVITE_URL}
             target="_blank"
             rel="noopener noreferrer"
-            className="glass-neon group flex min-h-[124px] flex-col justify-between rounded-2xl p-5 transition-all duration-300 hover:-translate-y-1 hover:border-neon-pink/80 hover:shadow-neon-pink sm:col-span-2 lg:col-span-2 xl:col-span-1"
+            className="glass-obsidian group flex min-h-[124px] flex-col justify-between rounded-2xl border border-white/12 p-5 transition-all duration-300 hover:-translate-y-1 hover:border-electric/70 hover:shadow-electric sm:col-span-2 lg:col-span-2 xl:col-span-1"
           >
             <div className="flex items-center justify-between">
               <span className="flex h-10 w-10 items-center justify-center rounded-xl border border-electric/40 bg-electric/15 text-electric">
                 <DiscordIcon className="h-5 w-5" />
               </span>
-              <ArrowUpRight className="h-4 w-4 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-neon-pink" />
+              <ArrowUpRight className="h-4 w-4 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-electric" />
             </div>
             <div className="mt-4">
               <h3 className="font-display text-xl font-extrabold uppercase tracking-wide text-foreground">
@@ -549,8 +837,83 @@ function DashboardHome() {
         </div>
       </div>
 
-      {/* 5. Recent Member Activity (Strictly Real Persisted Data) */}
-      <div className="animate-fade-up glass rounded-3xl p-6 md:p-8">
+      {/* 5. Server Status & Latest Updates */}
+      <div className="grid gap-4 lg:grid-cols-2">
+        <div className="glass-obsidian rounded-3xl border border-white/12 p-6">
+          <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-4">
+            <h2 className="flex items-center gap-2.5 font-display text-2xl font-extrabold uppercase tracking-wide">
+              <Radio className="h-5 w-5 text-electric" /> Server Status &amp; Bot Sync
+            </h2>
+            <span className="text-xs font-bold uppercase tracking-[0.16em] text-electric">
+              {connection?.botSyncStatus === "synced" ? "Bot Synced" : "Portal Active"}
+            </span>
+          </div>
+          <dl className="mt-4 space-y-3 text-sm">
+            <div className="flex items-center justify-between gap-4 rounded-xl border border-white/10 bg-white/[0.02] px-4 py-3">
+              <dt className="text-muted-foreground">Citizen Auth &amp; Firestore</dt>
+              <dd className="font-semibold text-emerald-400">Operational</dd>
+            </div>
+            <div className="flex items-center justify-between gap-4 rounded-xl border border-white/10 bg-white/[0.02] px-4 py-3">
+              <dt className="text-muted-foreground">Paystack Checkout &amp; Verify API</dt>
+              <dd className="font-semibold text-electric">Enabled</dd>
+            </div>
+            <div className="flex items-center justify-between gap-4 rounded-xl border border-white/10 bg-white/[0.02] px-4 py-3">
+              <dt className="text-muted-foreground">Railway Discord Bot Record</dt>
+              <dd className="font-semibold text-foreground">
+                {connection?.botSyncStatus === "synced"
+                  ? `Synced (${formatFirestoreDate(connection.botSyncedAt)})`
+                  : connection
+                    ? "Pending bot sync"
+                    : "Link Discord to sync"}
+              </dd>
+            </div>
+          </dl>
+        </div>
+
+        <div className="glass-obsidian rounded-3xl border border-white/12 p-6">
+          <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-4">
+            <h2 className="flex items-center gap-2.5 font-display text-2xl font-extrabold uppercase tracking-wide">
+              <CalendarDays className="h-5 w-5 text-gold" /> Latest Updates &amp; Events
+            </h2>
+            <Link
+              to="/dashboard/events"
+              className="text-xs font-bold uppercase tracking-[0.16em] text-gold hover:underline"
+            >
+              View All →
+            </Link>
+          </div>
+
+          {eventsQuery.isPending ? (
+            <div className="mt-4 h-28 animate-pulse rounded-2xl border border-white/10" />
+          ) : events.length === 0 ? (
+            <div className="mt-4 space-y-2 rounded-2xl border border-white/10 bg-white/[0.02] p-4">
+              <p className="font-semibold text-foreground">Free City Portal Updates Active</p>
+              <p className="text-xs leading-relaxed text-muted-foreground">
+                No scheduled events are posted yet. Check the official Discord announcements channel
+                or submit a character whitelist application anytime.
+              </p>
+            </div>
+          ) : (
+            <ul className="mt-4 space-y-2.5">
+              {events.slice(0, 3).map((ev) => (
+                <li
+                  key={ev.id}
+                  className="rounded-xl border border-white/10 bg-white/[0.02] px-4 py-3"
+                >
+                  <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-electric">
+                    {ev.startsAt}
+                    {ev.location ? ` · ${ev.location}` : ""}
+                  </p>
+                  <p className="mt-0.5 font-semibold text-foreground">{ev.title}</p>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </div>
+
+      {/* 6. Recent Member Activity (Strictly Real Persisted Data) */}
+      <div className="animate-fade-up glass-obsidian rounded-3xl border border-white/12 p-6 md:p-8">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="flex items-center gap-3 font-display text-2xl font-extrabold uppercase tracking-wide">
             <Activity className="h-6 w-6 text-neon-pink" /> Recent Activity
@@ -560,7 +923,8 @@ function DashboardHome() {
           </span>
         </div>
 
-        {profileQuery.isPending || connectionQuery.isPending || applicationsQuery.isPending ? (
+        {profileQuery.isPending ||
+        (isVerified && (connectionQuery.isPending || applicationsQuery.isPending)) ? (
           <div
             className="mt-5 h-24 animate-pulse rounded-2xl border border-glass-border"
             aria-label="Loading recent activity"
@@ -590,8 +954,8 @@ function DashboardHome() {
         )}
       </div>
 
-      {/* 6. Live Discord Connection & Sync Controls */}
-      <DiscordPanel userId={user.uid} />
+      {/* 7. Live Discord Connection & Sync Controls */}
+      <DiscordPanel userId={user.uid} emailVerified={isVerified} />
     </section>
   );
 }

@@ -33,9 +33,9 @@ describe("Free City Official Server Rules", () => {
         screen.getByRole("heading", { name: `${rule.number}. ${rule.title}` }),
       ).toBeInTheDocument();
       expect(screen.getByText(rule.description)).toBeInTheDocument();
-      expect(
-        screen.getAllByText(rule.punishment, { exact: false }).length,
-      ).toBeGreaterThanOrEqual(1);
+      expect(screen.getAllByText(rule.punishment, { exact: false }).length).toBeGreaterThanOrEqual(
+        1,
+      );
     }
   });
 
@@ -68,7 +68,9 @@ describe("Free City Official Server Rules", () => {
     fireEvent.click(screen.getByRole("button", { name: /Economy/i }));
     expect(screen.getByRole("heading", { name: "16. NO SCAMMING" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "17. NO FRAUD" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "18. NO UNAUTHORIZED TRADING" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "18. NO UNAUTHORIZED TRADING" }),
+    ).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "01. RESPECT" })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: /Staff Conduct/i }));

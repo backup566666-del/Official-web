@@ -1,16 +1,24 @@
 // Server-side HTTP route handler for Discord OAuth2 and Free City Railway Bot API integration.
 // Mounted inside src/server.ts before SSR handling.
-import { buildAuthorizeUrl, normalizeRedirectOrigin } from "./discord";
+import {
+  buildAuthorizeUrl,
+  DISCORD_CALLBACK_PATH,
+  DISCORD_OAUTH_MESSAGE_TYPE,
+  DISCORD_OAUTH_STORAGE_KEY,
+  normalizeRedirectOrigin,
+} from "./discord";
 import {
   completeMemberDiscordLink,
   discordEnv,
   disconnectMemberDiscord,
-  randomToken,
-  saveOAuthState,
+  issueOAuthState,
   syncMemberDiscordAndBot,
 } from "./discord.server";
-import { ADMIN_EMAIL } from "./firebase";
-import { isFirestoreAdminConfigured, verifyFirebaseIdToken } from "./firebase-admin.server";
+import {
+  isFirestoreAdminConfigured,
+  isServerAuthorizedAdmin,
+  verifyFirebaseIdToken,
+} from "./firebase-admin.server";
 import { probeRailwayBotHealth, railwayBotEnv } from "./freecity-bot.server";
 
 function jsonResponse(payload: unknown, status = 200): Response {
@@ -18,6 +26,100 @@ function jsonResponse(payload: unknown, status = 200): Response {
     status,
     headers: {
       "content-type": "application/json; charset=utf-8",
+      "cache-control": "no-store",
+    },
+  });
+}
+
+function safeJsonForHtml(value: unknown): string {
+  return JSON.stringify(value)
+    .replace(/</g, "\\u003c")
+    .replace(/>/g, "\\u003e")
+    .replace(/&/g, "\\u0026")
+    .replace(/\u2028/g, "\\u2028")
+    .replace(/\u2029/g, "\\u2029");
+}
+
+function renderDiscordPopupCallbackHtml(params: {
+  code: string | null;
+  state: string | null;
+  error: string | null;
+}): Response {
+  const payload = {
+    type: DISCORD_OAUTH_MESSAGE_TYPE,
+    code: params.code,
+    state: params.state,
+    error: params.error,
+  };
+  const serialized = safeJsonForHtml(payload);
+  const storageKey = safeJsonForHtml(DISCORD_OAUTH_STORAGE_KEY);
+  const callbackPath = safeJsonForHtml(DISCORD_CALLBACK_PATH);
+
+  const html = `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>Connecting Discord — Free City Organization</title>
+    <style>
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: #090612;
+        color: #f8f7ff;
+        font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        padding: 24px;
+        text-align: center;
+      }
+      .card {
+        max-width: 420px;
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        background: rgba(20, 14, 38, 0.88);
+        border-radius: 18px;
+        padding: 28px 24px;
+      }
+      p { margin: 0; line-height: 1.5; color: #c7c3d8; font-size: 14px; }
+      h1 { margin: 0 0 10px; font-size: 18px; letter-spacing: 0.04em; text-transform: uppercase; }
+    </style>
+  </head>
+  <body>
+    <div class="card">
+      <h1>Free City Discord Link</h1>
+      <p id="status">Completing your Discord connection…</p>
+    </div>
+    <script>
+      (function () {
+        var payload = ${serialized};
+        if (window.opener) {
+          try {
+            window.opener.postMessage(payload, "*");
+            window.close();
+          } catch (e) {}
+          var el = document.getElementById("status");
+          if (el) {
+            el.textContent = payload.error
+              ? "Discord authorization cancelled. You can close this window."
+              : "Authorization received. Finishing setup in your Free City dashboard — you may close this window.";
+          }
+          return;
+        }
+        try {
+          sessionStorage.setItem(${storageKey}, JSON.stringify(payload));
+        } catch (e) {}
+        window.location.replace(${callbackPath});
+      })();
+    </script>
+  </body>
+</html>`;
+
+  return new Response(html, {
+    status: 200,
+    headers: {
+      "content-type": "text/html; charset=utf-8",
       "cache-control": "no-store",
     },
   });
@@ -37,6 +139,16 @@ export async function handleIntegrationApiRequest(request: Request): Promise<Res
   const url = new URL(request.url);
   const path = url.pathname.replace(/\/+$/, "") || "/";
 
+  if (path === DISCORD_CALLBACK_PATH && request.method === "GET") {
+    const code = url.searchParams.get("code");
+    const state = url.searchParams.get("state");
+    const oauthError = url.searchParams.get("error");
+    if (code || oauthError) {
+      return renderDiscordPopupCallbackHtml({ code, state, error: oauthError });
+    }
+    return null;
+  }
+
   if (!path.startsWith("/api/discord") && path !== "/api/integration/status") {
     return null;
   }
@@ -49,7 +161,7 @@ export async function handleIntegrationApiRequest(request: Request): Promise<Res
   try {
     // Admin-only non-secret server configuration & Railway API health status
     if (path === "/api/integration/status" && request.method === "GET") {
-      if (user.email.trim().toLowerCase() !== ADMIN_EMAIL) {
+      if (!(await isServerAuthorizedAdmin(user))) {
         return jsonResponse(
           { error: "Admin access is required to inspect integration status." },
           403,
@@ -101,9 +213,8 @@ export async function handleIntegrationApiRequest(request: Request): Promise<Res
         return jsonResponse({ error: "Invalid redirect origin for Discord authorization." }, 400);
       }
 
-      const state = randomToken(32);
-      const redirectUri = `${origin}/discord/callback`;
-      await saveOAuthState(user.uid, state, redirectUri);
+      const redirectUri = `${origin}${DISCORD_CALLBACK_PATH}`;
+      const state = await issueOAuthState(user.uid, redirectUri);
 
       return jsonResponse({
         ok: true,
@@ -133,6 +244,7 @@ export async function handleIntegrationApiRequest(request: Request): Promise<Res
       return jsonResponse({
         ok: true,
         botSyncStatus: result.botSyncStatus,
+        freeCityPlayerId: result.freeCityPlayerId,
         ...(result.message ? { message: result.message } : {}),
       });
     }
@@ -145,6 +257,7 @@ export async function handleIntegrationApiRequest(request: Request): Promise<Res
       return jsonResponse({
         ok: true,
         botSyncStatus: result.botSyncStatus,
+        ...(result.freeCityPlayerId ? { freeCityPlayerId: result.freeCityPlayerId } : {}),
         ...(result.message ? { message: result.message } : {}),
       });
     }

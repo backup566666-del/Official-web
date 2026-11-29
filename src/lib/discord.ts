@@ -6,6 +6,23 @@ export const DISCORD_AUTHORIZE_URL = "https://discord.com/oauth2/authorize";
 export const DISCORD_SCOPES = "identify guilds.members.read";
 export const DISCORD_CALLBACK_PATH = "/discord/callback";
 export const DISCORD_STATE_TTL_MS = 10 * 60 * 1000;
+export const DISCORD_OAUTH_MESSAGE_TYPE = "DISCORD_OAUTH_RESULT";
+export const DISCORD_OAUTH_STORAGE_KEY = "fc_discord_oauth_result";
+
+export const DISCORD_PORTAL_REDIRECT_URLS = [
+  {
+    label: "AI Studio Development",
+    url: "https://ais-dev-d5l7mrc2mblj43rxlpa3ft-131334225628.europe-west2.run.app/discord/callback",
+  },
+  {
+    label: "AI Studio Shared Preview",
+    url: "https://ais-pre-d5l7mrc2mblj43rxlpa3ft-131334225628.europe-west2.run.app/discord/callback",
+  },
+  {
+    label: "Firebase Hosting",
+    url: "https://noble-leaf-h6gf7.web.app/discord/callback",
+  },
+] as const;
 
 export type GuildStatus = "unknown" | "member" | "not_member" | "reconnect_required";
 
@@ -18,7 +35,8 @@ export function normalizeRedirectOrigin(origin: string): string | null {
     return null;
   }
   if (url.pathname !== "/" || url.search || url.hash || url.username || url.password) return null;
-  const isLocal = url.protocol === "http:" && (url.hostname === "localhost" || url.hostname === "127.0.0.1");
+  const isLocal =
+    url.protocol === "http:" && (url.hostname === "localhost" || url.hostname === "127.0.0.1");
   if (url.protocol !== "https:" && !isLocal) return null;
   return url.origin;
 }
@@ -60,7 +78,9 @@ export type MembershipResult =
 export function interpretMemberResponse(status: number, body: unknown): MembershipResult {
   if (status === 200 && body && typeof body === "object") {
     const b = body as { joined_at?: unknown; pending?: unknown; roles?: unknown };
-    const roleIds = Array.isArray(b.roles) ? b.roles.filter((r): r is string => typeof r === "string") : [];
+    const roleIds = Array.isArray(b.roles)
+      ? b.roles.filter((r): r is string => typeof r === "string")
+      : [];
     return {
       kind: "member",
       joinedAt: typeof b.joined_at === "string" ? b.joined_at : null,
@@ -71,6 +91,10 @@ export function interpretMemberResponse(status: number, body: unknown): Membersh
   // 10004 Unknown Guild: Discord's answer when this user is not in the server.
   if (status === 404) return { kind: "not_member" };
   if (status === 401 || status === 403) return { kind: "reconnect_required" };
-  if (status === 429) return { kind: "temporary", message: "Discord is busy right now. Please try again in a minute." };
+  if (status === 429)
+    return {
+      kind: "temporary",
+      message: "Discord is busy right now. Please try again in a minute.",
+    };
   return { kind: "temporary", message: "Discord couldn't be reached. Please try again shortly." };
 }

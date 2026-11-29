@@ -48,6 +48,15 @@ vi.mock("@/lib/firebase-admin.server", () => ({
   firestoreSetDoc: vi.fn(),
   firestoreDeleteDoc: vi.fn(),
   firestoreFindConnectionByDiscordUserId: vi.fn(),
+  isServerAuthorizedAdmin: vi.fn(
+    async (user: { uid: string; email: string; emailVerified: boolean } | null) =>
+      Boolean(
+        user &&
+        user.emailVerified &&
+        user.uid === "dmwcA0f3bcZ7IAGIYgc9rpKmWi72" &&
+        user.email.trim().toLowerCase() === "michalmark496@gmail.com",
+      ),
+  ),
 }));
 
 vi.mock("@/lib/discord.server", async () => {
@@ -59,7 +68,7 @@ vi.mock("@/lib/discord.server", async () => {
   };
 });
 
-const { ADMIN_EMAIL, isAdminUser, syncUserProfile } = await import("@/lib/firebase");
+const { ADMIN_EMAIL, OWNER_UID, isAdminUser, syncUserProfile } = await import("@/lib/firebase");
 const { handleIntegrationApiRequest } = await import("@/lib/discord-api.server");
 
 describe("Free City Story Hub access rules", () => {
@@ -92,24 +101,50 @@ describe("Free City Story Hub access rules", () => {
     );
 
     const writtenPayload = setDoc.mock.calls[0]?.[1] as Record<string, unknown>;
-    expect("role" in writtenPayload).toBe(false);
+    expect(writtenPayload["role"]).toBe("citizen");
+    expect(writtenPayload["awardedBadges"]).toEqual([
+      expect.objectContaining({ badgeId: "citizen", awardedBy: "system" }),
+    ]);
+    expect("verified" in writtenPayload).toBe(false);
     expect("isAdmin" in writtenPayload).toBe(false);
     expect("approved" in writtenPayload).toBe(false);
   });
 
-  it("restricts admin privileges strictly to the verified owner email", () => {
+  it("restricts designated owner privileges strictly to BOTH verified UID and verified owner email", () => {
     expect(ADMIN_EMAIL).toBe("michalmark496@gmail.com");
+    expect(OWNER_UID).toBe("dmwcA0f3bcZ7IAGIYgc9rpKmWi72");
     expect(isAdminUser(null)).toBe(false);
-    expect(isAdminUser({ email: "member@gmail.com", emailVerified: true } as never)).toBe(false);
-    expect(isAdminUser({ email: "michalmark496@gmail.com", emailVerified: false } as never)).toBe(
-      false,
-    );
-    expect(isAdminUser({ email: "michalmark496@gmail.com", emailVerified: true } as never)).toBe(
-      true,
-    );
-    expect(isAdminUser({ email: "  MichalMark496@gmail.com ", emailVerified: true } as never)).toBe(
-      true,
-    );
+    expect(
+      isAdminUser({ uid: "other", email: "member@gmail.com", emailVerified: true } as never),
+    ).toBe(false);
+    expect(
+      isAdminUser({
+        uid: "wrong-uid-with-owner-email",
+        email: "michalmark496@gmail.com",
+        emailVerified: true,
+      } as never),
+    ).toBe(false);
+    expect(
+      isAdminUser({
+        uid: OWNER_UID,
+        email: "michalmark496@gmail.com",
+        emailVerified: false,
+      } as never),
+    ).toBe(false);
+    expect(
+      isAdminUser({
+        uid: OWNER_UID,
+        email: "michalmark496@gmail.com",
+        emailVerified: true,
+      } as never),
+    ).toBe(true);
+    expect(
+      isAdminUser({
+        uid: OWNER_UID,
+        email: "  MichalMark496@gmail.com ",
+        emailVerified: true,
+      } as never),
+    ).toBe(true);
   });
 
   it("enforces authentication and admin-only server API checks on /api/integration/status and /api/discord/*", async () => {
@@ -147,7 +182,7 @@ describe("Free City Story Hub access rules", () => {
     expect(disconnectMemberDiscord).toHaveBeenCalledWith("regular_uid");
 
     verifyFirebaseIdToken.mockResolvedValueOnce({
-      uid: "owner_uid",
+      uid: "dmwcA0f3bcZ7IAGIYgc9rpKmWi72",
       email: "MichalMark496@gmail.com",
       emailVerified: true,
     });
@@ -164,11 +199,13 @@ describe("Free City Story Hub access rules", () => {
     const rules = readFileSync(resolve(process.cwd(), "firestore.rules"), "utf8");
 
     expect(rules).toContain("match /{document=**} {\n      allow read, write: if false;\n    }");
+    expect(rules).toContain("request.auth.uid == 'dmwcA0f3bcZ7IAGIYgc9rpKmWi72'");
     expect(rules).toContain("request.auth.token.email == 'michalmark496@gmail.com'");
     expect(rules).toContain("allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());");
-    expect(rules).toContain("allow list: if isAdmin();");
+    expect(rules).toContain("allow list: if isDesignatedOwner();");
+    expect(rules).not.toMatch(/allow list:[^\n]*isAdmin\(\)/);
     expect(rules).toContain(
-      "data.keys().hasOnly(['uid', 'email', 'fullName', 'avatarUrl', 'createdAt', 'updatedAt'])",
+      "data.keys().hasOnly(['uid', 'email', 'fullName', 'avatarUrl', 'aboutMe', 'bannerTheme', 'role', 'awardedBadges', 'createdAt', 'updatedAt'])",
     );
     expect(rules).toContain("match /discordConnections/{userId}");
     expect(rules).toContain(

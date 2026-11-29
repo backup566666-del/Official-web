@@ -18,6 +18,12 @@ import {
   type Firestore,
 } from "firebase/firestore";
 import firebaseConfig from "../../firebase-applet-config.json";
+import type {
+  DeliveryOrderRecord,
+  OrderDeliveryStatus,
+  PaymentReceiptRecord,
+  PlayerIdentityRecord,
+} from "./topup-system";
 
 const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
 
@@ -29,7 +35,7 @@ function createFirestoreDb(): Firestore {
     return initializeFirestore(
       app,
       {
-        experimentalAutoDetectLongPolling: true,
+        experimentalForceLongPolling: true,
       },
       firebaseConfig.firestoreDatabaseId,
     );
@@ -237,23 +243,77 @@ async function restRunQuery<T extends Record<string, unknown>>(
     });
 }
 
+async function restListDocs<T extends Record<string, unknown>>(
+  collectionName: string,
+  path: string,
+): Promise<Array<T & { id: string }>> {
+  const url = `${firestoreRestDocumentsBase()}/${encodeURIComponent(collectionName)}?pageSize=100&key=${encodeURIComponent(firebaseConfig.apiKey)}`;
+  const headers = await getRestAuthHeaders();
+  const res = await fetch(url, { headers });
+  if (res.status === 404) return [];
+  if (res.status === 403) {
+    handleFirestoreError(
+      new Error("Missing or insufficient permissions."),
+      OperationType.LIST,
+      path,
+    );
+  }
+  if (!res.ok) {
+    throw new Error(`Firestore list failed (${res.status}).`);
+  }
+  const body = (await res.json()) as {
+    documents?: Array<{ name?: string; fields?: Record<string, FirestoreRestValue> }>;
+  };
+  return (body.documents ?? [])
+    .filter((docItem) => Boolean(docItem.fields))
+    .map((docItem) => {
+      const fullName = docItem.name ?? "";
+      const id = fullName.split("/").pop() ?? "";
+      return { id, ...decodeRestFields<T>(docItem.fields) };
+    });
+}
+
 async function testConnection() {
   if (typeof window === "undefined") return;
   try {
     await getDocFromServer(doc(db, "test", "connection"));
   } catch (error) {
     if (error instanceof Error && error.message.includes("the client is offline")) {
+      try {
+        const res = await fetch(
+          `${firestoreRestDocumentsBase()}/test/connection?key=${encodeURIComponent(firebaseConfig.apiKey)}`,
+        );
+        if (res.ok || res.status === 403 || res.status === 404) {
+          return;
+        }
+      } catch {
+        // Fall through when Firestore REST endpoint is also unreachable.
+      }
       console.error("Please check your Firebase configuration.");
     }
   }
 }
 void testConnection();
 
+export type MemberBadgeGrantDoc = {
+  badgeId: string;
+  awardedAt: string;
+  awardedBy?: string;
+  reason?: string;
+};
+
+export type ProfileBannerTheme =
+  "coastal_skyline" | "chopper_ops" | "penthouse_garage" | "vip_vault" | "sunset_metro";
+
 export type UserProfileDoc = {
   uid: string;
   email: string;
   fullName?: string;
   avatarUrl?: string;
+  aboutMe?: string;
+  bannerTheme?: ProfileBannerTheme;
+  role?: string;
+  awardedBadges?: MemberBadgeGrantDoc[];
   createdAt: Timestamp | string;
   updatedAt: Timestamp | string;
 };
@@ -286,6 +346,7 @@ export type BotSyncStatus = "not_configured" | "synced" | "not_found" | "error";
 export type DiscordConnectionDoc = {
   userId: string;
   discordUserId: string;
+  freeCityPlayerId?: string;
   username: string;
   globalName?: string;
   avatarUrl?: string;
@@ -310,10 +371,57 @@ export type DiscordConnectionDoc = {
   updatedAt: Timestamp | string;
 };
 
-export const ADMIN_EMAIL = "michalmark496@gmail.com";
+export type PaymentTransactionDoc = {
+  id: string;
+  reference: string;
+  userId: string;
+  discordUserId?: string;
+  freeCityPlayerId?: string;
+  inGameAccountId?: string;
+  orderId?: string;
+  receiptId?: string;
+  email: string;
+  packageId: string;
+  packageName: string;
+  catalogType?: "fc_topup" | "vip_subscription";
+  vipAction?: "subscribe" | "renew" | "upgrade";
+  fcAmount: number;
+  amountMinor: number;
+  currency: "NGN" | "GHS" | "KES" | "ZAR" | "USD";
+  playerIdentifier: string;
+  paymentMethod:
+    "paystack_google_pay" | "paystack_card_bank" | "paystack_all" | "paystack_ussd_mobile";
+  provider: "paystack";
+  providerChannel?: string;
+  status: "pending" | "successful" | "failed" | "refunded";
+  deliveryStatus: "pending_verification" | "awaiting_game_ledger" | "delivered" | "not_applicable";
+  orderDeliveryStatus?: OrderDeliveryStatus;
+  deliveryDeadline?: Timestamp | string;
+  deliveredAt?: Timestamp | string;
+  refundedAt?: Timestamp | string;
+  createdAt: Timestamp | string;
+  updatedAt: Timestamp | string;
+  verifiedAt?: Timestamp | string;
+};
 
-export function isAdminUser(user: User | null | undefined): boolean {
-  return Boolean(user && user.emailVerified && user.email?.trim().toLowerCase() === ADMIN_EMAIL);
+export const OWNER_UID = "dmwcA0f3bcZ7IAGIYgc9rpKmWi72";
+export const ADMIN_EMAIL = "michalmark496@gmail.com";
+export const OWNER_EMAIL = ADMIN_EMAIL;
+
+export function isDesignatedOwnerUser(
+  user: Pick<User, "uid" | "email" | "emailVerified"> | null | undefined,
+): boolean {
+  if (!user || user.emailVerified !== true) return false;
+  return user.uid?.trim() === OWNER_UID && user.email?.trim().toLowerCase() === OWNER_EMAIL;
+}
+
+export function isAdminUser(
+  user: Pick<User, "uid" | "email" | "emailVerified"> | null | undefined,
+  profile?: Pick<UserProfileDoc, "role"> | null,
+): boolean {
+  if (!user || user.emailVerified !== true) return false;
+  if (isDesignatedOwnerUser(user)) return true;
+  return profile?.role === "administrator";
 }
 
 export function formatFirestoreDate(value: unknown): string {
@@ -378,16 +486,29 @@ export async function syncUserProfile(user: User): Promise<void> {
       await setDoc(ref, {
         uid: user.uid,
         email,
+        role: "citizen",
+        awardedBadges: [
+          {
+            badgeId: "citizen",
+            awardedAt: new Date().toISOString(),
+            awardedBy: "system",
+            reason: "Default Free City registration badge",
+          },
+        ],
         ...(fullName ? { fullName } : {}),
         ...(avatarUrl ? { avatarUrl } : {}),
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
     } else {
+      const existingData =
+        typeof existing.data === "function"
+          ? (existing.data() as Partial<UserProfileDoc> | undefined)
+          : undefined;
       await updateDoc(ref, {
         email,
-        ...(fullName ? { fullName } : {}),
-        ...(avatarUrl ? { avatarUrl } : {}),
+        ...(!existingData?.fullName && fullName ? { fullName } : {}),
+        ...(!existingData?.avatarUrl && avatarUrl ? { avatarUrl } : {}),
         updatedAt: serverTimestamp(),
       });
     }
@@ -396,6 +517,35 @@ export async function syncUserProfile(user: User): Promise<void> {
       return;
     }
     handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function updateMemberCustomProfile(
+  uid: string,
+  input: {
+    fullName: string;
+    aboutMe: string;
+    bannerTheme: ProfileBannerTheme;
+  },
+): Promise<void> {
+  const path = `users/${uid}`;
+  const fullName = input.fullName.trim().slice(0, 120);
+  const aboutMe = input.aboutMe.trim().slice(0, 400);
+  const bannerTheme = input.bannerTheme;
+
+  if (fullName.length < 2) {
+    throw new Error("Display name must be at least 2 characters.");
+  }
+
+  try {
+    await updateDoc(doc(db, "users", uid), {
+      fullName,
+      aboutMe,
+      bannerTheme,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
   }
 }
 
@@ -526,5 +676,115 @@ export async function submitMemberApplication(
     return docRef.id;
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function fetchMemberPaymentTransactions(
+  uid: string,
+): Promise<PaymentTransactionDoc[]> {
+  const path = "paymentTransactions";
+  try {
+    const q = query(collection(db, "paymentTransactions"), where("userId", "==", uid));
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => ({ id: d.id, ...(d.data() as Omit<PaymentTransactionDoc, "id">) }))
+      .sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt));
+  } catch (error) {
+    if (isUnavailableError(error)) {
+      const items = await restRunQuery<Omit<PaymentTransactionDoc, "id">>(
+        "paymentTransactions",
+        "userId",
+        uid,
+        path,
+      );
+      return items.sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt));
+    }
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function fetchAllUserProfilesForAdmin(): Promise<UserProfileDoc[]> {
+  const path = "users";
+  try {
+    const snap = await getDocs(collection(db, "users"));
+    return snap.docs.map((d) => ({ ...(d.data() as UserProfileDoc), uid: d.id }));
+  } catch (error) {
+    if (isUnavailableError(error)) {
+      const items = await restListDocs<UserProfileDoc>("users", path);
+      return items.map((item) => ({ ...item, uid: item.uid || item.id }));
+    }
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function updateMemberRoleAndBadgesClient(
+  targetUid: string,
+  payload: { role: string; awardedBadges: MemberBadgeGrantDoc[] },
+): Promise<void> {
+  const path = `users/${targetUid}`;
+  try {
+    await updateDoc(doc(db, "users", targetUid), {
+      role: payload.role,
+      awardedBadges: payload.awardedBadges,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function fetchMemberPlayerIdentity(uid: string): Promise<PlayerIdentityRecord | null> {
+  const path = `playerIdentities/${uid}`;
+  try {
+    const snap = await getDoc(doc(db, "playerIdentities", uid));
+    return snap.exists() ? (snap.data() as PlayerIdentityRecord) : null;
+  } catch (error) {
+    if (isUnavailableError(error)) {
+      return await restGetDoc<PlayerIdentityRecord>("playerIdentities", uid, path);
+    }
+    return null;
+  }
+}
+
+export async function fetchMemberDeliveryOrders(uid: string): Promise<DeliveryOrderRecord[]> {
+  const path = "deliveryOrders";
+  try {
+    const q = query(collection(db, "deliveryOrders"), where("userId", "==", uid));
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => ({ ...(d.data() as DeliveryOrderRecord), orderId: d.id }))
+      .sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt));
+  } catch (error) {
+    if (isUnavailableError(error)) {
+      const items = await restRunQuery<DeliveryOrderRecord>("deliveryOrders", "userId", uid, path);
+      return items
+        .map((item) => ({ ...item, orderId: item.orderId || item.id }))
+        .sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt));
+    }
+    return [];
+  }
+}
+
+export async function fetchMemberPaymentReceipts(uid: string): Promise<PaymentReceiptRecord[]> {
+  const path = "paymentReceipts";
+  try {
+    const q = query(collection(db, "paymentReceipts"), where("userId", "==", uid));
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => ({ ...(d.data() as PaymentReceiptRecord), paymentReference: d.id }))
+      .sort((a, b) => toMillis(b.issuedAt) - toMillis(a.issuedAt));
+  } catch (error) {
+    if (isUnavailableError(error)) {
+      const items = await restRunQuery<PaymentReceiptRecord>(
+        "paymentReceipts",
+        "userId",
+        uid,
+        path,
+      );
+      return items
+        .map((item) => ({ ...item, paymentReference: item.paymentReference || item.id }))
+        .sort((a, b) => toMillis(b.issuedAt) - toMillis(a.issuedAt));
+    }
+    return [];
   }
 }

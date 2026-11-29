@@ -13,10 +13,20 @@ export function profileInitials(name: string): string {
 
 export function useMemberProfile(user: User) {
   return useQuery<UserProfileDoc>({
-    queryKey: ["profile", user.uid],
+    queryKey: ["profile", user.uid, user.emailVerified],
     queryFn: async () => {
+      if (!user.emailVerified) {
+        return {
+          uid: user.uid,
+          email: user.email ?? "",
+          ...(user.displayName ? { fullName: user.displayName } : {}),
+          ...(user.photoURL ? { avatarUrl: user.photoURL } : {}),
+          createdAt: user.metadata.creationTime ?? "",
+          updatedAt: user.metadata.lastSignInTime ?? "",
+        };
+      }
       let profile = await fetchUserProfile(user.uid);
-      if (!profile && user.emailVerified) {
+      if (!profile) {
         await syncUserProfile(user);
         profile = await fetchUserProfile(user.uid);
       }

@@ -1,7 +1,9 @@
 import type { User } from "firebase/auth";
 import type { BotSyncStatus } from "./firebase";
 
-const API_ORIGIN = (import.meta.env["VITE_DISCORD_API_ORIGIN"] as string | undefined)?.trim().replace(/\/+$/, "") ?? "";
+const API_ORIGIN =
+  (import.meta.env["VITE_DISCORD_API_ORIGIN"] as string | undefined)?.trim().replace(/\/+$/, "") ??
+  "";
 
 function apiUrl(path: string): string {
   return `${API_ORIGIN}${path}`;
@@ -28,7 +30,8 @@ async function authedJsonRequest<T>(user: User, path: string, init: RequestInit 
   }
 
   if (!res.ok) {
-    const errMsg = typeof data["error"] === "string" ? data["error"] : `Request failed (${res.status}).`;
+    const errMsg =
+      typeof data["error"] === "string" ? data["error"] : `Request failed (${res.status}).`;
     throw new Error(errMsg);
   }
 
@@ -36,10 +39,14 @@ async function authedJsonRequest<T>(user: User, path: string, init: RequestInit 
 }
 
 export async function startDiscordOAuth(user: User): Promise<{ url: string; redirectUri: string }> {
-  return authedJsonRequest<{ ok: true; url: string; redirectUri: string }>(user, "/api/discord/start", {
-    method: "POST",
-    body: JSON.stringify({ origin: window.location.origin }),
-  });
+  return authedJsonRequest<{ ok: true; url: string; redirectUri: string }>(
+    user,
+    "/api/discord/start",
+    {
+      method: "POST",
+      body: JSON.stringify({ origin: window.location.origin }),
+    },
+  );
 }
 
 export async function completeDiscordOAuth(
@@ -78,7 +85,10 @@ export type IntegrationStatusResponse = {
   firestoreAdminConfigured: boolean;
 };
 
-export async function fetchIntegrationStatus(user: User, probe = false): Promise<IntegrationStatusResponse> {
+export async function fetchIntegrationStatus(
+  user: User,
+  probe = false,
+): Promise<IntegrationStatusResponse> {
   const suffix = probe ? "?probe=1" : "";
   return authedJsonRequest<IntegrationStatusResponse>(user, `/api/integration/status${suffix}`, {
     method: "GET",

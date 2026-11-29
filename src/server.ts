@@ -2,7 +2,10 @@ import "./lib/error-capture";
 
 import { consumeLastCapturedError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
+import { handleAiApiRequest } from "./lib/ai-api.server";
+import { handleBadgesApiRequest } from "./lib/badges-api.server";
 import { handleIntegrationApiRequest } from "./lib/discord-api.server";
+import { handlePaymentsApiRequest } from "./lib/payments-api.server";
 
 type ServerEntry = {
   fetch: (request: Request, env: unknown, ctx: unknown) => Promise<Response> | Response;
@@ -53,6 +56,15 @@ export default {
     try {
       const apiResponse = await handleIntegrationApiRequest(request);
       if (apiResponse) return apiResponse;
+
+      const paymentsResponse = await handlePaymentsApiRequest(request);
+      if (paymentsResponse) return paymentsResponse;
+
+      const badgesResponse = await handleBadgesApiRequest(request);
+      if (badgesResponse) return badgesResponse;
+
+      const aiResponse = await handleAiApiRequest(request);
+      if (aiResponse) return aiResponse;
 
       const handler = await getServerEntry();
       const response = await handler.fetch(request, env, ctx);
