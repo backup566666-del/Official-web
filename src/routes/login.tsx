@@ -37,6 +37,13 @@ import { GoogleButton } from "@/components/site/GoogleButton";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  DEFAULT_FIREBASE_AUTH_DOMAIN,
+  isSameOriginAuthProxyActive,
+  probeDefaultFirebaseAuthReachable,
+  setSameOriginAuthProxyActive,
+  syncAuthDomainOnLoad,
+} from "@/lib/auth-domain";
 import { auth, googleProvider, syncUserProfile } from "@/lib/firebase";
 import { cn } from "@/lib/utils";
 
@@ -149,6 +156,9 @@ function LoginPage() {
   const [error, setError] = useState<string | null>(null);
   const [unauthorizedDomain, setUnauthorizedDomain] = useState<string | null>(null);
   const [copiedDomain, setCopiedDomain] = useState(false);
+  const [copiedRedirectUri, setCopiedRedirectUri] = useState(false);
+  const [authHandlerBlocked, setAuthHandlerBlocked] = useState(false);
+  const [sameOriginProxy, setSameOriginProxy] = useState(false);
   const [popupBlockedInFrame, setPopupBlockedInFrame] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [heroImgFailed, setHeroImgFailed] = useState(false);
@@ -175,6 +185,20 @@ function LoginPage() {
     if (hash === "discord" || paramIntent === "discord") {
       setDiscordIntent(true);
     }
+
+    syncAuthDomainOnLoad(auth);
+    setSameOriginProxy(isSameOriginAuthProxyActive(auth));
+
+    let mounted = true;
+    void probeDefaultFirebaseAuthReachable().then((reachable) => {
+      if (mounted && !reachable) {
+        setAuthHandlerBlocked(true);
+      }
+    });
+
+    return () => {
+      mounted = false;
+    };
   }, []);
 
   // Keep Firebase Auth persistence synchronized with the "Remember me" toggle before click events.
@@ -285,6 +309,18 @@ function LoginPage() {
     ) {
       setPopupBlockedInFrame(true);
     }
+    if (
+      (providerKey === "google" || providerKey === "discord") &&
+      (code === "auth/popup-closed-by-user" ||
+        code === "auth/network-request-failed" ||
+        code === "auth/internal-error")
+    ) {
+      void probeDefaultFirebaseAuthReachable().then((reachable) => {
+        if (!reachable) {
+          setAuthHandlerBlocked(true);
+        }
+      });
+    }
     setError(formatAuthError(err, providerKey));
   }
 
@@ -297,6 +333,32 @@ function LoginPage() {
     } catch {
       toast.error("Could not copy domain to clipboard.");
     }
+  }
+
+  async function handleCopyProxyRedirectUri() {
+    if (typeof window === "undefined" || typeof navigator === "undefined" || !navigator.clipboard) {
+      return;
+    }
+    const redirectUri = `${window.location.origin}/__/auth/handler`;
+    try {
+      await navigator.clipboard.writeText(redirectUri);
+      setCopiedRedirectUri(true);
+      toast.success(`Copied ${redirectUri}`);
+    } catch {
+      toast.error("Could not copy redirect URI to clipboard.");
+    }
+  }
+
+  function handleToggleSameOriginProxy(nextEnabled: boolean) {
+    const nextDomain = setSameOriginAuthProxyActive(auth, nextEnabled);
+    setSameOriginProxy(nextEnabled);
+    setCopiedRedirectUri(false);
+    setError(null);
+    setStatusMessage(
+      nextEnabled
+        ? `Same-origin Google Auth proxy enabled (${nextDomain}). Tap Continue with Google above to sign in.`
+        : `Switched back to default Firebase Auth domain (${nextDomain}).`,
+    );
   }
 
   async function handleGoogle(connectDiscordAfter = false) {
@@ -595,6 +657,51 @@ function LoginPage() {
                 Discord linking authenticates your Free City session first, then connects your
                 official Discord account inside the portal.
               </p>
+
+              {(authHandlerBlocked || sameOriginProxy) && (
+                <div className="space-y-2 rounded-2xl border border-amber-400/35 bg-amber-500/10 p-3 text-xs leading-relaxed text-amber-100">
+                  <p className="font-semibold text-amber-200">
+                    {sameOriginProxy
+                      ? "Same-Origin Auth Proxy Active"
+                      : "Mobile / Network Block Detected (ERR_QUIC_PROTOCOL_ERROR)"}
+                  </p>
+                  <p className="text-[11px] text-zinc-200">
+                    {sameOriginProxy
+                      ? `Google sign-in is routing through ${typeof window !== "undefined" ? window.location.host : "this server"}/__/auth/handler instead of ${DEFAULT_FIREBASE_AUTH_DOMAIN}. Make sure this redirect URI is added in Google Cloud OAuth Client if prompted with redirect_uri_mismatch.`
+                      : `Your browser could not reach ${DEFAULT_FIREBASE_AUTH_DOMAIN} directly (common on mobile 4G/4.5G networks due to HTTP/3 QUIC). You can switch to this site's built-in auth proxy, disable QUIC in Chrome, or sign in with Email below.`}
+                  </p>
+                  {typeof window !== "undefined" && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/15 bg-black/40 px-2.5 py-1.5">
+                      <code className="break-all font-mono text-[10px] text-zinc-100">
+                        {`${window.location.origin}/__/auth/handler`}
+                      </code>
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyProxyRedirectUri()}
+                        className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-electric/50 bg-electric/15 px-2 py-1 text-[10px] font-semibold text-electric transition-colors hover:bg-electric/25"
+                      >
+                        {copiedRedirectUri ? (
+                          <Check className="h-3 w-3" />
+                        ) : (
+                          <Copy className="h-3 w-3" />
+                        )}
+                        {copiedRedirectUri ? "Copied URI" : "Copy redirect URI"}
+                      </button>
+                    </div>
+                  )}
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleToggleSameOriginProxy(!sameOriginProxy)}
+                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-amber-300/50 bg-amber-400/20 px-3 py-1.5 text-[11px] font-semibold text-amber-100 transition-colors hover:bg-amber-400/30"
+                    >
+                      {sameOriginProxy
+                        ? "Switch Back to Default Auth"
+                        : "Use Same-Origin Auth Proxy"}
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className="my-6 flex items-center gap-3">

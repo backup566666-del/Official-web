@@ -18,6 +18,7 @@ import {
   type Firestore,
 } from "firebase/firestore";
 import firebaseConfig from "../../firebase-applet-config.json";
+import { resolveInitialAuthDomain } from "./auth-domain";
 import type {
   DeliveryOrderRecord,
   OrderDeliveryStatus,
@@ -25,7 +26,13 @@ import type {
   PlayerIdentityRecord,
 } from "./topup-system";
 
-const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
+const app =
+  getApps().length > 0
+    ? getApp()
+    : initializeApp({
+        ...firebaseConfig,
+        authDomain: resolveInitialAuthDomain(),
+      });
 
 function createFirestoreDb(): Firestore {
   if (typeof window === "undefined" || typeof initializeFirestore !== "function") {

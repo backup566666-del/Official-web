@@ -6,6 +6,7 @@ import { handleAdminApiRequest } from "./lib/admin-api.server";
 import { handleAiApiRequest } from "./lib/ai-api.server";
 import { handleBadgesApiRequest } from "./lib/badges-api.server";
 import { handleIntegrationApiRequest } from "./lib/discord-api.server";
+import { handleFirebaseAuthProxyRequest } from "./lib/firebase-auth-proxy.server";
 import { handlePaymentsApiRequest } from "./lib/payments-api.server";
 
 type ServerEntry = {
@@ -55,6 +56,9 @@ function isH3SwallowedErrorBody(body: string): boolean {
 export default {
   async fetch(request: Request, env: unknown, ctx: unknown) {
     try {
+      const authProxyResponse = await handleFirebaseAuthProxyRequest(request);
+      if (authProxyResponse) return authProxyResponse;
+
       const apiResponse = await handleIntegrationApiRequest(request);
       if (apiResponse) return apiResponse;
 
