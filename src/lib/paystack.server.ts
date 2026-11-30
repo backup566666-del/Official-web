@@ -205,7 +205,7 @@ export function paystackEnv(): PaystackServerConfig {
   };
 }
 
-async function resolveEffectivePaystackConfig(): Promise<{
+export async function resolveEffectivePaystackConfig(): Promise<{
   env: PaystackServerConfig;
   adminConfigured: boolean;
   persistenceMode: "firestore" | "runtime_memory";
@@ -1733,6 +1733,26 @@ async function verifyPaystackTransactionInternal(
       ]);
     }
 
+    await Promise.all([
+      import("./free-city-bank.server")
+        .then((m) => m.recordPaystackPaymentToLedger({ transaction: verifiedTx }))
+        .catch(() => {}),
+      import("./project-team.server")
+        .then((m) =>
+          m.appendWebsiteActivityLog({
+            category: "payments",
+            action: "paystack_payment_verified",
+            actorUid: verifiedTx.userId,
+            actorEmail: verifiedTx.email || "member",
+            actorRole: "member",
+            targetUid: verifiedTx.userId,
+            targetLabel: verifiedTx.reference,
+            summary: `Paystack verified payment ${verifiedTx.reference} (${verifiedTx.packageName}, ${formatPriceMinor(verifiedTx.amountMinor, verifiedTx.currency)}).`,
+          }),
+        )
+        .catch(() => {}),
+    ]);
+
     return {
       ok: true,
       idempotent: false,
@@ -2016,20 +2036,46 @@ export async function processPaystackWebhook(params: {
           adminConfigured,
         );
       }
-      await appendTopUpAuditLog(
-        {
-          action: "order_refunded",
-          actorUid: "paystack-webhook",
-          actorEmail: existing.email || "paystack-webhook",
-          actorRole: "system",
-          paymentReference: reference,
-          orderId,
-          freeCityPlayerId: existing.freeCityPlayerId,
-          discordUserId: existing.discordUserId,
-          summary: `Paystack refund.processed marked ${reference} as Refunded.`,
-        },
-        adminConfigured,
-      );
+      await Promise.all([
+        appendTopUpAuditLog(
+          {
+            action: "order_refunded",
+            actorUid: "paystack-webhook",
+            actorEmail: existing.email || "paystack-webhook",
+            actorRole: "system",
+            paymentReference: reference,
+            orderId,
+            freeCityPlayerId: existing.freeCityPlayerId,
+            discordUserId: existing.discordUserId,
+            summary: `Paystack refund.processed marked ${reference} as Refunded.`,
+          },
+          adminConfigured,
+        ),
+        import("./free-city-bank.server")
+          .then((m) =>
+            m.recordPaystackRefundToLedger({
+              transaction: existing,
+              actorUid: "paystack-webhook",
+              actorEmail: "paystack-webhook",
+              reason: "Paystack refund.processed webhook",
+            }),
+          )
+          .catch(() => {}),
+        import("./project-team.server")
+          .then((m) =>
+            m.appendWebsiteActivityLog({
+              category: "payments",
+              action: "paystack_refund_webhook",
+              actorUid: "paystack-webhook",
+              actorEmail: "paystack-webhook",
+              actorRole: "system",
+              targetUid: existing.userId,
+              targetLabel: reference,
+              summary: `Paystack webhook processed refund for ${reference} (${formatPriceMinor(existing.amountMinor, existing.currency)}).`,
+            }),
+          )
+          .catch(() => {}),
+      ]);
     }
   }
 
@@ -2855,20 +2901,49 @@ export async function initiatePaystackRefund(params: {
       adminConfigured,
     );
   }
-  await appendTopUpAuditLog(
-    {
-      action: "order_refunded",
-      actorUid: params.adminUid,
-      actorEmail: params.adminEmail,
-      actorRole: "admin",
-      paymentReference: reference,
-      orderId,
-      freeCityPlayerId: tx.freeCityPlayerId,
-      discordUserId: tx.discordUserId,
-      summary: `Admin ${params.adminEmail} initiated Paystack refund for ${reference}: ${cleanReason}`,
-    },
-    adminConfigured,
-  );
+  await Promise.all([
+    appendTopUpAuditLog(
+      {
+        action: "order_refunded",
+        actorUid: params.adminUid,
+        actorEmail: params.adminEmail,
+        actorRole: "admin",
+        paymentReference: reference,
+        orderId,
+        freeCityPlayerId: tx.freeCityPlayerId,
+        discordUserId: tx.discordUserId,
+        summary: `Admin ${params.adminEmail} initiated Paystack refund for ${reference}: ${cleanReason}`,
+      },
+      adminConfigured,
+    ),
+    import("./free-city-bank.server")
+      .then((m) =>
+        m.recordPaystackRefundToLedger({
+          transaction: updatedTx,
+          ...(typeof params.amountMinor === "number"
+            ? { refundAmountMinor: params.amountMinor }
+            : {}),
+          actorUid: params.adminUid,
+          actorEmail: params.adminEmail,
+          reason: cleanReason,
+        }),
+      )
+      .catch(() => {}),
+    import("./project-team.server")
+      .then((m) =>
+        m.appendWebsiteActivityLog({
+          category: "payments",
+          action: "paystack_refund_issued",
+          actorUid: params.adminUid,
+          actorEmail: params.adminEmail,
+          actorRole: "admin",
+          targetUid: tx.userId,
+          targetLabel: reference,
+          summary: `Issued Paystack refund for ${reference}: ${cleanReason}`,
+        }),
+      )
+      .catch(() => {}),
+  ]);
 
   return { ok: true, transaction: updatedTx, providerMessage };
 }

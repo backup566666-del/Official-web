@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { ShieldAlert } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { AdminAuditLogsSection } from "@/components/admin/AdminAuditLogsSection";
 import { AdminCitizensSection } from "@/components/admin/AdminCitizensSection";
@@ -20,6 +20,7 @@ import { AdminTopUpSection } from "@/components/admin/AdminTopUpSection";
 import { Button } from "@/components/ui/button";
 import { ADMIN_SIDEBAR_SECTIONS, type AdminPresenceStatus, type AdminSectionId } from "@/lib/admin";
 import { fetchAdminMe, fetchAdminOverview, updateAdminPresenceClient } from "@/lib/admin-client";
+import { fetchWorkspaceSession } from "@/lib/project-team-client";
 
 type AdminSearchParams = {
   section?: AdminSectionId;
@@ -56,8 +57,23 @@ function AdminControlCenterPage() {
   const queryClient = useQueryClient();
   const [updatingPresence, setUpdatingPresence] = useState(false);
 
+  const workspaceQuery = useQuery({
+    queryKey: ["workspace-session", user.uid],
+    enabled: typeof user.getIdToken === "function",
+    queryFn: () => fetchWorkspaceSession(user),
+    staleTime: 30_000,
+    retry: false,
+  });
+
+  useEffect(() => {
+    if (workspaceQuery.data?.experience === "project_team") {
+      void navigate({ to: "/project-team", replace: true });
+    }
+  }, [workspaceQuery.data?.experience, navigate]);
+
   const meQuery = useQuery({
     queryKey: ["admin-me", user.uid],
+    enabled: workspaceQuery.data?.experience !== "project_team",
     queryFn: () => fetchAdminMe(user),
     staleTime: 30_000,
   });
@@ -70,6 +86,16 @@ function AdminControlCenterPage() {
     queryFn: () => fetchAdminOverview(user),
     refetchInterval: 60_000,
   });
+
+  if (workspaceQuery.data?.experience === "project_team") {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#06040b] px-4 text-center">
+        <p className="text-sm text-slate-300">
+          Routing to your Project Team Control Center workspace…
+        </p>
+      </div>
+    );
+  }
 
   if (meQuery.isPending) {
     return (

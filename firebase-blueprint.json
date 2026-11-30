@@ -1613,6 +1613,205 @@
         "performedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["logId", "source", "action", "actorUid", "actorEmail", "actorRole", "result", "summary", "performedAt"]
+    },
+    "ProjectTeamMember": {
+      "title": "ProjectTeamMember",
+      "description": "Server-only appointed Free City Project Team member profile, department assignment, role, and granular permissions.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "format": "email", "maxLength": 254 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "role": { "type": "string", "maxLength": 64 },
+        "customRoleId": { "type": "string", "maxLength": 64 },
+        "departmentId": { "type": "string", "maxLength": 64 },
+        "positionTitle": { "type": "string", "maxLength": 120 },
+        "financeLevel": { "type": "string", "enum": ["none", "finance_viewer", "finance_officer", "finance_manager", "financial_approver"] },
+        "status": { "type": "string", "enum": ["active", "suspended", "removed"] },
+        "permissions": { "type": "array", "items": { "type": "string" } },
+        "appointedAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "role", "departmentId", "status", "appointedAt", "updatedAt"]
+    },
+    "ProjectDepartment": {
+      "title": "ProjectDepartment",
+      "description": "Server-only Free City project organizational department definition.",
+      "type": "object",
+      "properties": {
+        "departmentId": { "type": "string", "maxLength": 64 },
+        "name": { "type": "string", "maxLength": 100 },
+        "description": { "type": "string", "maxLength": 500 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["departmentId", "name", "updatedAt"]
+    },
+    "ProjectCustomRole": {
+      "title": "ProjectCustomRole",
+      "description": "Server-only custom organizational role template with assigned Project Team permissions.",
+      "type": "object",
+      "properties": {
+        "roleId": { "type": "string", "maxLength": 64 },
+        "label": { "type": "string", "maxLength": 80 },
+        "workspaceTarget": { "type": "string", "enum": ["project_team", "admin_panel"] },
+        "permissions": { "type": "array", "items": { "type": "string" } },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["roleId", "label", "workspaceTarget", "permissions", "updatedAt"]
+    },
+    "BankLedgerEntry": {
+      "title": "BankLedgerEntry",
+      "description": "Server-only immutable double-entry financial ledger entry for Free City Bank.",
+      "type": "object",
+      "properties": {
+        "entryId": { "type": "string", "maxLength": 128 },
+        "dedupeKey": { "type": "string", "maxLength": 160 },
+        "entryType": { "type": "string", "enum": ["incoming_payment", "payment_fee", "refund", "withdrawal", "expense", "reversal"] },
+        "direction": { "type": "string", "enum": ["credit", "debit"] },
+        "debitAccount": { "type": "string", "maxLength": 64 },
+        "creditAccount": { "type": "string", "maxLength": 64 },
+        "amountMinor": { "type": "integer", "minimum": 0 },
+        "currency": { "type": "string", "enum": ["NGN", "GHS", "KES", "ZAR", "USD"] },
+        "reference": { "type": "string", "maxLength": 128 },
+        "occurredAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["entryId", "dedupeKey", "entryType", "direction", "debitAccount", "creditAccount", "amountMinor", "currency", "reference", "occurredAt"]
+    },
+    "BankWithdrawal": {
+      "title": "BankWithdrawal",
+      "description": "Server-only withdrawal request and approval workflow record in Free City Bank.",
+      "type": "object",
+      "properties": {
+        "withdrawalId": { "type": "string", "maxLength": 128 },
+        "amountMinor": { "type": "integer", "minimum": 1 },
+        "currency": { "type": "string", "enum": ["NGN", "GHS", "KES", "ZAR", "USD"] },
+        "status": { "type": "string", "enum": ["pending", "awaiting_second_approval", "approved", "processing", "completed", "rejected"] },
+        "requestedByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["withdrawalId", "amountMinor", "currency", "status", "requestedByUid", "createdAt", "updatedAt"]
+    },
+    "BankExpense": {
+      "title": "BankExpense",
+      "description": "Server-only project expense record tied to department and receipt metadata.",
+      "type": "object",
+      "properties": {
+        "expenseId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 140 },
+        "category": { "type": "string", "maxLength": 64 },
+        "departmentId": { "type": "string", "maxLength": 64 },
+        "amountMinor": { "type": "integer", "minimum": 1 },
+        "currency": { "type": "string", "enum": ["NGN", "GHS", "KES", "ZAR", "USD"] },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["expenseId", "title", "category", "departmentId", "amountMinor", "currency", "status", "createdAt"]
+    },
+    "ProjectRoadmapPhase": {
+      "title": "ProjectRoadmapPhase",
+      "description": "Server-only project development roadmap phase.",
+      "type": "object",
+      "properties": {
+        "phaseId": { "type": "string", "maxLength": 64 },
+        "order": { "type": "integer", "minimum": 1 },
+        "title": { "type": "string", "maxLength": 140 },
+        "status": { "type": "string", "enum": ["pending", "in_progress", "completed", "delayed"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["phaseId", "order", "title", "status", "updatedAt"]
+    },
+    "ProjectRoadmapTask": {
+      "title": "ProjectRoadmapTask",
+      "description": "Server-only project roadmap deliverable task.",
+      "type": "object",
+      "properties": {
+        "taskId": { "type": "string", "maxLength": 128 },
+        "phaseId": { "type": "string", "maxLength": 64 },
+        "title": { "type": "string", "maxLength": 160 },
+        "departmentId": { "type": "string", "maxLength": 64 },
+        "priority": { "type": "string", "enum": ["low", "medium", "high", "critical"] },
+        "status": { "type": "string", "enum": ["pending", "in_progress", "completed", "delayed"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["taskId", "phaseId", "title", "departmentId", "priority", "status", "updatedAt"]
+    },
+    "WebsiteCustomizationRecord": {
+      "title": "WebsiteCustomizationRecord",
+      "description": "Server-only draft, published, or historical snapshot of Free City website customization.",
+      "type": "object",
+      "properties": {
+        "docId": { "type": "string", "maxLength": 128 },
+        "kind": { "type": "string", "enum": ["draft", "published", "history"] },
+        "version": { "type": "integer", "minimum": 1 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["docId", "kind", "version", "updatedAt"]
+    },
+    "ProductCatalogOverride": {
+      "title": "ProductCatalogOverride",
+      "description": "Server-only digital store product metadata, discount, and pricing override.",
+      "type": "object",
+      "properties": {
+        "productId": { "type": "string", "maxLength": 80 },
+        "name": { "type": "string", "maxLength": 120 },
+        "enabled": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["productId", "name", "enabled", "updatedAt"]
+    },
+    "ProjectDocument": {
+      "title": "ProjectDocument",
+      "description": "Server-only Project Team internal policy, proposal, financial statement, or operations document.",
+      "type": "object",
+      "properties": {
+        "docId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 160 },
+        "folder": { "type": "string", "maxLength": 80 },
+        "accessLevel": { "type": "string", "enum": ["all_project_team", "department_heads", "finance_only", "founder_only"] },
+        "version": { "type": "integer", "minimum": 1 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["docId", "title", "folder", "accessLevel", "version", "updatedAt"]
+    },
+    "WebsiteActivityLog": {
+      "title": "WebsiteActivityLog",
+      "description": "Server-only unified security, authentication, financial, and project team activity event log.",
+      "type": "object",
+      "properties": {
+        "logId": { "type": "string", "maxLength": 128 },
+        "category": { "type": "string", "maxLength": 64 },
+        "action": { "type": "string", "maxLength": 100 },
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "summary": { "type": "string", "maxLength": 400 },
+        "occurredAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["logId", "category", "action", "actorUid", "summary", "occurredAt"]
+    },
+    "WorkspaceSettings": {
+      "title": "WorkspaceSettings",
+      "description": "Server-only non-secret Project Team operational policy settings.",
+      "type": "object",
+      "properties": {
+        "configId": { "type": "string", "maxLength": 64 },
+        "dualApprovalThresholdMinor": { "type": "integer", "minimum": 0 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["configId", "dualApprovalThresholdMinor", "updatedAt"]
+    },
+    "EmailDeliveryLog": {
+      "title": "EmailDeliveryLog",
+      "description": "Server-only idempotent automatic email delivery ledger record.",
+      "type": "object",
+      "properties": {
+        "logId": { "type": "string", "maxLength": 160 },
+        "dedupeKey": { "type": "string", "maxLength": 160 },
+        "eventType": { "type": "string", "maxLength": 64 },
+        "recipientEmail": { "type": "string", "format": "email", "maxLength": 254 },
+        "status": { "type": "string", "enum": ["sent", "failed", "pending_config"] },
+        "sentAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["logId", "dedupeKey", "eventType", "recipientEmail", "status", "sentAt"]
     }
   },
   "firestore": {
@@ -1747,6 +1946,62 @@
     "/adminAuditLogs/{logId}": {
       "schema": { "$ref": "#/entities/AdminAuditLog" },
       "description": "Server-only immutable audit logs for all Administration Control Center actions."
+    },
+    "/projectTeamRoster/{userId}": {
+      "schema": { "$ref": "#/entities/ProjectTeamMember" },
+      "description": "Server-only appointed Free City Project Team members, departments, and granular permissions."
+    },
+    "/projectDepartments/{departmentId}": {
+      "schema": { "$ref": "#/entities/ProjectDepartment" },
+      "description": "Server-only organizational departments within Free City Project Team Control Center."
+    },
+    "/projectCustomRoles/{roleId}": {
+      "schema": { "$ref": "#/entities/ProjectCustomRole" },
+      "description": "Server-only custom role templates managed by the Founder or authorized Project Team officers."
+    },
+    "/bankLedgerEntries/{entryId}": {
+      "schema": { "$ref": "#/entities/BankLedgerEntry" },
+      "description": "Server-only immutable double-entry financial ledger records for Free City Bank."
+    },
+    "/bankWithdrawals/{withdrawalId}": {
+      "schema": { "$ref": "#/entities/BankWithdrawal" },
+      "description": "Server-only withdrawal requests and multi-step financial approvals."
+    },
+    "/bankExpenses/{expenseId}": {
+      "schema": { "$ref": "#/entities/BankExpense" },
+      "description": "Server-only project expense tracking records."
+    },
+    "/projectRoadmapPhases/{phaseId}": {
+      "schema": { "$ref": "#/entities/ProjectRoadmapPhase" },
+      "description": "Server-only Free City project roadmap milestones and phases."
+    },
+    "/projectRoadmapTasks/{taskId}": {
+      "schema": { "$ref": "#/entities/ProjectRoadmapTask" },
+      "description": "Server-only project roadmap tasks, assignments, and comments."
+    },
+    "/websiteCustomizations/{docId}": {
+      "schema": { "$ref": "#/entities/WebsiteCustomizationRecord" },
+      "description": "Server-only website customization drafts, published states, and version history."
+    },
+    "/productCatalogOverrides/{productId}": {
+      "schema": { "$ref": "#/entities/ProductCatalogOverride" },
+      "description": "Server-only digital store pricing, visibility, and promotional overrides."
+    },
+    "/projectDocuments/{docId}": {
+      "schema": { "$ref": "#/entities/ProjectDocument" },
+      "description": "Server-only private Project Team documents and policies repository."
+    },
+    "/websiteActivityLogs/{logId}": {
+      "schema": { "$ref": "#/entities/WebsiteActivityLog" },
+      "description": "Server-only unified security, auth, financial, and organizational activity log stream."
+    },
+    "/workspaceSettings/{configId}": {
+      "schema": { "$ref": "#/entities/WorkspaceSettings" },
+      "description": "Server-only non-secret Project Team workspace operational policies."
+    },
+    "/emailDeliveryLogs/{logId}": {
+      "schema": { "$ref": "#/entities/EmailDeliveryLog" },
+      "description": "Server-only idempotent automatic welcome, appointment, and financial email logs."
     }
   }
 }

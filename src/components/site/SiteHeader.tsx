@@ -1,10 +1,11 @@
 import { Link } from "@tanstack/react-router";
 import { Menu, UserPlus } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import freeCityEmblem from "@/assets/images/freecity_logo_emblem_1795942597308.jpg";
 import { DiscordIcon } from "@/components/site/DiscordIcon";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { useSessionUser } from "@/hooks/use-session-user";
+import { fetchWorkspaceSession } from "@/lib/project-team-client";
 import { DISCORD_INVITE_URL, NAV_LINKS } from "@/lib/site-links";
 import { cn } from "@/lib/utils";
 
@@ -43,6 +44,29 @@ export function SiteHeader() {
   const [open, setOpen] = useState(false);
   const { user } = useSessionUser();
   const isSignedIn = Boolean(user);
+  const [primaryPath, setPrimaryPath] = useState<"/dashboard" | "/project-team">("/dashboard");
+
+  useEffect(() => {
+    let active = true;
+    if (!user || typeof user.getIdToken !== "function") {
+      setPrimaryPath("/dashboard");
+      return;
+    }
+    void fetchWorkspaceSession(user)
+      .then((session) => {
+        if (active && session?.primaryPath === "/project-team") {
+          setPrimaryPath("/project-team");
+        } else if (active) {
+          setPrimaryPath("/dashboard");
+        }
+      })
+      .catch(() => {
+        if (active) setPrimaryPath("/dashboard");
+      });
+    return () => {
+      active = false;
+    };
+  }, [user]);
 
   return (
     <header className="glass-strong fixed inset-x-0 top-0 z-50 border-b border-white/10">
@@ -92,10 +116,10 @@ export function SiteHeader() {
 
           {isSignedIn ? (
             <Link
-              to="/dashboard"
+              to={primaryPath}
               className="inline-flex h-10 shrink-0 items-center whitespace-nowrap rounded-xl border border-neon/50 bg-gradient-neon px-4 text-xs font-black uppercase tracking-[0.16em] text-primary-foreground shadow-neon transition-all hover:brightness-110"
             >
-              Dashboard
+              {primaryPath === "/project-team" ? "Control Center" : "Dashboard"}
             </Link>
           ) : (
             <>
@@ -167,11 +191,13 @@ export function SiteHeader() {
 
             {isSignedIn ? (
               <Link
-                to="/dashboard"
+                to={primaryPath}
                 onClick={() => setOpen(false)}
                 className="flex min-h-[44px] w-full items-center justify-center rounded-xl bg-gradient-neon px-4 text-xs font-black uppercase tracking-[0.16em] text-primary-foreground shadow-neon"
               >
-                Open Member Dashboard
+                {primaryPath === "/project-team"
+                  ? "Open Project Team Hub"
+                  : "Open Member Dashboard"}
               </Link>
             ) : (
               <div className="grid grid-cols-2 gap-2">

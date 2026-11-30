@@ -12,6 +12,7 @@ import {
   signInWithPopup,
   signInWithRedirect,
   updateProfile,
+  type User,
 } from "firebase/auth";
 import {
   ArrowRight,
@@ -45,6 +46,7 @@ import {
   syncAuthDomainOnLoad,
 } from "@/lib/auth-domain";
 import { auth, googleProvider, syncUserProfile } from "@/lib/firebase";
+import { fetchWorkspaceSession, triggerWelcomeEmailOnSignup } from "@/lib/project-team-client";
 import { cn } from "@/lib/utils";
 
 const CONNECT_DISCORD_FLAG_KEY = "fc_connect_discord_after_login";
@@ -216,11 +218,22 @@ function LoginPage() {
   useEffect(() => {
     let active = true;
 
-    const redirectToDashboard = () => {
-      if ((discordIntent || hasDiscordIntentInUrl()) && typeof window !== "undefined") {
+    const navigateToWorkspace = async (firebaseUser?: User | null) => {
+      let targetPath: "/dashboard" | "/project-team" = "/dashboard";
+      if (firebaseUser && typeof firebaseUser.getIdToken === "function") {
+        const session = await fetchWorkspaceSession(firebaseUser, true).catch(() => null);
+        if (session?.primaryPath === "/project-team") {
+          targetPath = "/project-team";
+        }
+      }
+      if (
+        targetPath === "/dashboard" &&
+        (discordIntent || hasDiscordIntentInUrl()) &&
+        typeof window !== "undefined"
+      ) {
         window.sessionStorage.setItem(CONNECT_DISCORD_FLAG_KEY, "1");
       }
-      navigate({ to: "/dashboard", replace: true });
+      navigate({ to: targetPath, replace: true });
     };
 
     const handleRedirectAndSession = async () => {
@@ -234,9 +247,18 @@ function LoginPage() {
             } catch {
               // Profile sync is retried inside the dashboard.
             }
+            const createdMs = Date.parse(result.user.metadata?.creationTime ?? "");
+            const lastSignInMs = Date.parse(result.user.metadata?.lastSignInTime ?? "");
+            if (
+              !Number.isNaN(createdMs) &&
+              !Number.isNaN(lastSignInMs) &&
+              Math.abs(lastSignInMs - createdMs) < 60_000
+            ) {
+              void triggerWelcomeEmailOnSignup(result.user, result.user.displayName ?? undefined);
+            }
             await router.invalidate();
             if (active) {
-              redirectToDashboard();
+              await navigateToWorkspace(result.user);
             }
             return;
           }
@@ -260,7 +282,7 @@ function LoginPage() {
         await auth.authStateReady();
       }
       if (active && auth.currentUser && !signingInRef.current) {
-        redirectToDashboard();
+        await navigateToWorkspace(auth.currentUser);
       }
     };
 
@@ -268,7 +290,7 @@ function LoginPage() {
 
     const unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
       if (active && firebaseUser && !signingInRef.current) {
-        redirectToDashboard();
+        void navigateToWorkspace(firebaseUser);
       }
     });
 
@@ -384,8 +406,25 @@ function LoginPage() {
       } catch {
         // Profile sync is retried inside the dashboard so transient Firestore errors never block sign-in.
       }
+      const createdMs = Date.parse(credential.user.metadata?.creationTime ?? "");
+      const lastSignInMs = Date.parse(credential.user.metadata?.lastSignInTime ?? "");
+      if (
+        !Number.isNaN(createdMs) &&
+        !Number.isNaN(lastSignInMs) &&
+        Math.abs(lastSignInMs - createdMs) < 60_000
+      ) {
+        void triggerWelcomeEmailOnSignup(credential.user, credential.user.displayName ?? undefined);
+      }
+      const session =
+        typeof credential.user.getIdToken === "function"
+          ? await fetchWorkspaceSession(credential.user, true).catch(() => null)
+          : null;
+      const targetPath = session?.primaryPath === "/project-team" ? "/project-team" : "/dashboard";
+      if (targetPath === "/project-team" && typeof window !== "undefined") {
+        window.sessionStorage.removeItem(CONNECT_DISCORD_FLAG_KEY);
+      }
       await router.invalidate();
-      navigate({ to: "/dashboard", replace: true });
+      navigate({ to: targetPath, replace: true });
     } catch (err) {
       signingInRef.current = false;
       if (connectDiscordAfter && !discordIntent && typeof window !== "undefined") {
@@ -469,6 +508,7 @@ function LoginPage() {
         } catch {
           // Profile sync is retried inside the dashboard.
         }
+        void triggerWelcomeEmailOnSignup(credential.user, fullName.trim());
         try {
           await sendEmailVerification(credential.user);
           toast.success("Account created! Check your email for your verification link.");
@@ -483,11 +523,23 @@ function LoginPage() {
           // Profile sync is retried inside the dashboard.
         }
       }
-      if ((discordIntent || hasDiscordIntentInUrl()) && typeof window !== "undefined") {
+      const currentUser = auth.currentUser;
+      const session =
+        currentUser && typeof currentUser.getIdToken === "function"
+          ? await fetchWorkspaceSession(currentUser, true).catch(() => null)
+          : null;
+      const targetPath = session?.primaryPath === "/project-team" ? "/project-team" : "/dashboard";
+      if (
+        targetPath === "/dashboard" &&
+        (discordIntent || hasDiscordIntentInUrl()) &&
+        typeof window !== "undefined"
+      ) {
         window.sessionStorage.setItem(CONNECT_DISCORD_FLAG_KEY, "1");
+      } else if (targetPath === "/project-team" && typeof window !== "undefined") {
+        window.sessionStorage.removeItem(CONNECT_DISCORD_FLAG_KEY);
       }
       await router.invalidate();
-      navigate({ to: "/dashboard", replace: true });
+      navigate({ to: targetPath, replace: true });
     } catch (err) {
       signingInRef.current = false;
       handleAuthFailure(err, "email");

@@ -9,6 +9,7 @@ import {
   Menu,
   Search,
   Settings,
+  ShieldCheck,
   UserRound,
 } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
@@ -35,6 +36,7 @@ import {
   formatFirestoreDate,
 } from "@/lib/firebase";
 import { DISCORD_INVITE_URL } from "@/lib/site-links";
+import { fetchWorkspaceSession } from "@/lib/project-team-client";
 import { cn } from "@/lib/utils";
 
 function userInitials(user: User): string {
@@ -255,6 +257,18 @@ export function DashboardShell({ user, children }: { user: User; children: React
     queryFn: () => fetchDiscordConnection(user.uid),
   });
 
+  const workspaceSessionQuery = useQuery({
+    queryKey: ["workspace-session", user.uid],
+    enabled: user.emailVerified === true && typeof user.getIdToken === "function",
+    queryFn: () => fetchWorkspaceSession(user),
+    staleTime: 30_000,
+    retry: false,
+  });
+
+  const showAdminPanelLink =
+    workspaceSessionQuery.data?.experience === "administrator" &&
+    workspaceSessionQuery.data?.canAccessAdminPanel === true;
+
   // Always close mobile navigation drawer whenever the route changes.
   useEffect(() => {
     setDrawerOpen(false);
@@ -339,6 +353,26 @@ export function DashboardShell({ user, children }: { user: User; children: React
                   </li>
                 );
               })}
+              {showAdminPanelLink && (
+                <li>
+                  <Link
+                    to="/admin"
+                    onClick={() => setDrawerOpen(false)}
+                    aria-current={
+                      pathname === "/admin" || pathname.startsWith("/admin/") ? "page" : undefined
+                    }
+                    className={cn(
+                      "flex min-h-[46px] items-center gap-3 rounded-xl border px-3.5 py-2.5 text-sm font-semibold transition-all",
+                      pathname === "/admin" || pathname.startsWith("/admin/")
+                        ? "border-gold/55 bg-gradient-to-r from-neon/25 to-gold/10 text-foreground shadow-neon"
+                        : "border-gold/25 bg-gold/[0.06] text-gold hover:border-gold/50 hover:bg-gold/15",
+                    )}
+                  >
+                    <ShieldCheck className="h-4 w-4 shrink-0 text-gold" />
+                    <span className="truncate">Administrator Panel</span>
+                  </Link>
+                </li>
+              )}
             </ul>
           </nav>
 
@@ -393,6 +427,25 @@ export function DashboardShell({ user, children }: { user: User; children: React
                 </li>
               );
             })}
+            {showAdminPanelLink && (
+              <li>
+                <Link
+                  to="/admin"
+                  aria-current={
+                    pathname === "/admin" || pathname.startsWith("/admin/") ? "page" : undefined
+                  }
+                  className={cn(
+                    "flex min-h-[42px] items-center gap-3 rounded-xl border px-3.5 py-2 text-sm font-semibold transition-all",
+                    pathname === "/admin" || pathname.startsWith("/admin/")
+                      ? "border-gold/55 bg-gradient-to-r from-neon/25 to-gold/10 text-foreground shadow-neon"
+                      : "border-gold/25 bg-gold/[0.06] text-gold hover:border-gold/50 hover:bg-gold/15",
+                  )}
+                >
+                  <ShieldCheck className="h-4 w-4 shrink-0 text-gold" />
+                  <span className="truncate">Administrator Panel</span>
+                </Link>
+              </li>
+            )}
           </ul>
         </nav>
 

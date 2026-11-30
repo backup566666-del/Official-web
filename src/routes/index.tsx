@@ -24,6 +24,11 @@ import { DiscordIcon } from "@/components/site/DiscordIcon";
 import { Button } from "@/components/ui/button";
 import { SERVER_RULES } from "@/data/server-rules";
 import { TOP_UP_PACKAGES } from "@/lib/payments";
+import {
+  createDefaultWebsiteCustomizationConfig,
+  type WebsiteCustomizationConfig,
+} from "@/lib/project-team";
+import { fetchPublishedSiteCustomization, fetchWorkspaceSession } from "@/lib/project-team-client";
 import { VIP_TITAN_PACKAGES } from "@/lib/vip";
 
 export const Route = createFileRoute("/")({
@@ -120,21 +125,57 @@ type HomeEvent = {
 
 function Home() {
   const [isSignedIn, setIsSignedIn] = useState(false);
+  const [primaryWorkspacePath, setPrimaryWorkspacePath] = useState<"/dashboard" | "/project-team">(
+    "/dashboard",
+  );
   const [publishedEvents, setPublishedEvents] = useState<HomeEvent[]>([]);
   const [loadingEvents, setLoadingEvents] = useState(false);
+  const [customization, setCustomization] = useState<WebsiteCustomizationConfig>(() =>
+    createDefaultWebsiteCustomizationConfig(),
+  );
 
   useEffect(() => {
     let active = true;
     let unsubscribe: (() => void) | undefined;
 
     setLoadingEvents(true);
+    void fetchPublishedSiteCustomization()
+      .then((live) => {
+        if (active && live) setCustomization(live);
+      })
+      .catch(() => {});
+
     void Promise.all([import("@/lib/firebase"), import("firebase/auth")])
       .then(async ([fb, fbAuth]) => {
         if (!active) return;
         if (fb?.auth) {
-          setIsSignedIn(Boolean(fb.auth.currentUser));
+          const current = fb.auth.currentUser;
+          setIsSignedIn(Boolean(current));
+          if (current && typeof current.getIdToken === "function") {
+            void fetchWorkspaceSession(current)
+              .then((s) => {
+                if (active && s?.primaryPath === "/project-team") {
+                  setPrimaryWorkspacePath("/project-team");
+                }
+              })
+              .catch(() => {});
+          }
           unsubscribe = fbAuth.onAuthStateChanged(fb.auth, (firebaseUser) => {
-            if (active) setIsSignedIn(Boolean(firebaseUser));
+            if (!active) return;
+            setIsSignedIn(Boolean(firebaseUser));
+            if (firebaseUser && typeof firebaseUser.getIdToken === "function") {
+              void fetchWorkspaceSession(firebaseUser)
+                .then((s) => {
+                  if (active) {
+                    setPrimaryWorkspacePath(
+                      s?.primaryPath === "/project-team" ? "/project-team" : "/dashboard",
+                    );
+                  }
+                })
+                .catch(() => {});
+            } else {
+              setPrimaryWorkspacePath("/dashboard");
+            }
           });
         }
         if (typeof fb?.fetchPublishedEvents === "function") {
@@ -159,20 +200,41 @@ function Home() {
     };
   }, []);
 
+  const hp = customization.homepage;
+
   return (
     <>
-      <Hero isSignedIn={isSignedIn} />
-      <OrganizationStats eventCount={publishedEvents.length} />
-      <Pillars />
-      <GamingHighlights />
-      <AnnouncementsAndEvents events={publishedEvents} loadingEvents={loadingEvents} />
-      <GetStarted />
-      <FinalCta isSignedIn={isSignedIn} />
+      {hp.announcementBannerEnabled && hp.announcementBannerText && (
+        <div className="border-b border-gold/30 bg-gradient-to-r from-purple-950/90 via-[#120b24] to-amber-950/70 px-4 pt-20 pb-2.5 text-center text-xs font-semibold text-amber-100 md:pt-24">
+          {hp.announcementBannerText}
+        </div>
+      )}
+      <Hero isSignedIn={isSignedIn} primaryWorkspacePath={primaryWorkspacePath} homepage={hp} />
+      {hp.showStatsSection && <OrganizationStats eventCount={publishedEvents.length} />}
+      {hp.showPillarsSection && <Pillars />}
+      {hp.showHighlightsSection && <GamingHighlights />}
+      {hp.showAnnouncementsSection && (
+        <AnnouncementsAndEvents
+          events={publishedEvents}
+          loadingEvents={loadingEvents}
+          customAnnouncements={hp.announcements}
+        />
+      )}
+      {hp.showGetStartedSection && <GetStarted />}
+      <FinalCta isSignedIn={isSignedIn} primaryWorkspacePath={primaryWorkspacePath} />
     </>
   );
 }
 
-function Hero({ isSignedIn }: { isSignedIn: boolean }) {
+function Hero({
+  isSignedIn,
+  primaryWorkspacePath,
+  homepage,
+}: {
+  isSignedIn: boolean;
+  primaryWorkspacePath: "/dashboard" | "/project-team";
+  homepage: WebsiteCustomizationConfig["homepage"];
+}) {
   const [chopperFailed, setChopperFailed] = useState(false);
 
   return (
@@ -201,7 +263,7 @@ function Hero({ isSignedIn }: { isSignedIn: boolean }) {
             className="h-10 w-10 rounded-xl border border-gold/50 object-cover shadow-gold"
           />
           <span className="text-[11px] font-extrabold uppercase tracking-[0.42em] text-gold md:text-xs">
-            Free City Organization
+            {homepage.heroEyebrow || "Free City Organization"}
           </span>
         </div>
 
@@ -209,23 +271,23 @@ function Hero({ isSignedIn }: { isSignedIn: boolean }) {
           className="animate-fade-up hero-title mt-4 text-balance font-display text-[3.2rem] font-black uppercase leading-[0.86] tracking-tight sm:text-7xl md:text-8xl xl:text-[7.2rem]"
           style={{ animationDelay: "100ms" }}
         >
-          Welcome to
-          <span className="block text-gradient-neon">Free City</span>
+          {homepage.heroHeadline || "Welcome to"}
+          <span className="block text-gradient-neon">{homepage.heroHighlight || "Free City"}</span>
         </h1>
 
         <p
           className="animate-fade-up mt-4 font-display text-lg font-bold uppercase tracking-[0.34em] text-gold md:text-2xl"
           style={{ animationDelay: "200ms" }}
         >
-          Your city. Your story.
+          {homepage.heroSubheadline || "Your city. Your story."}
         </p>
 
         <p
           className="animate-fade-up text-shadow-soft mx-auto mt-4 max-w-2xl text-sm leading-relaxed text-zinc-200 md:text-base"
           style={{ animationDelay: "280ms" }}
         >
-          An open-world roleplay gaming organization built for ambitious stories, structured
-          factions, custom fleets, and a verified Discord-connected community.
+          {homepage.heroDescription ||
+            "An open-world roleplay gaming organization built for ambitious stories, structured factions, custom fleets, and a verified Discord-connected community."}
         </p>
 
         {/* Hero Action Bar: Sign In, Create Account, Discord Access */}
@@ -235,7 +297,11 @@ function Hero({ isSignedIn }: { isSignedIn: boolean }) {
         >
           {isSignedIn ? (
             <Button asChild variant="gold" size="xl">
-              <Link to="/dashboard">Open Member Dashboard</Link>
+              <Link to={primaryWorkspacePath}>
+                {primaryWorkspacePath === "/project-team"
+                  ? "Open Project Team Control Center"
+                  : "Open Member Dashboard"}
+              </Link>
             </Button>
           ) : (
             <>
@@ -497,6 +563,7 @@ function GamingHighlights() {
 function AnnouncementsAndEvents({
   events,
   loadingEvents,
+  customAnnouncements,
 }: {
   events: Array<{
     id: string;
@@ -506,7 +573,11 @@ function AnnouncementsAndEvents({
     description: string;
   }>;
   loadingEvents: boolean;
+  customAnnouncements?: WebsiteCustomizationConfig["homepage"]["announcements"];
 }) {
+  const announcementItems =
+    customAnnouncements && customAnnouncements.length > 0 ? customAnnouncements : ANNOUNCEMENTS;
+
   return (
     <section className="mx-auto max-w-7xl px-5 pb-20 md:px-8 md:pb-28">
       <div className="grid gap-8 lg:grid-cols-2">
@@ -524,7 +595,7 @@ function AnnouncementsAndEvents({
           </div>
 
           <div className="mt-5 space-y-3">
-            {ANNOUNCEMENTS.map((item) => (
+            {announcementItems.map((item) => (
               <div
                 key={item.title}
                 className="rounded-2xl border border-white/10 bg-white/[0.02] p-4 transition-colors hover:border-neon/45"
@@ -652,7 +723,13 @@ function GetStarted() {
   );
 }
 
-function FinalCta({ isSignedIn }: { isSignedIn: boolean }) {
+function FinalCta({
+  isSignedIn,
+  primaryWorkspacePath,
+}: {
+  isSignedIn: boolean;
+  primaryWorkspacePath: "/dashboard" | "/project-team";
+}) {
   return (
     <section className="relative px-5 pb-28 md:px-8 md:pb-32">
       <div className="glass-obsidian mx-auto max-w-4xl rounded-3xl border border-gold/30 p-8 text-center md:p-12">
@@ -671,7 +748,15 @@ function FinalCta({ isSignedIn }: { isSignedIn: boolean }) {
           <Button asChild variant="glass" size="xl">
             <Link to="/rules">Read the rules</Link>
           </Button>
-          {!isSignedIn && (
+          {isSignedIn ? (
+            <Button asChild variant="gold" size="xl">
+              <Link to={primaryWorkspacePath}>
+                {primaryWorkspacePath === "/project-team"
+                  ? "Open Control Center"
+                  : "Open Dashboard"}
+              </Link>
+            </Button>
+          ) : (
             <Button asChild variant="gold" size="xl">
               <Link to="/login" hash="signup">
                 Create Account

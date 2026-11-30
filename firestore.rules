@@ -377,5 +377,62 @@ service cloud.firestore {
     match /adminAuditLogs/{logId} {
       allow read, write: if false;
     }
+
+    // Server-only Free City Project Team Control Center & Free City Bank collections (strictly accessed via /api/project-team/* with RBAC)
+    match /projectTeamRoster/{userId} {
+      allow read, write: if false;
+    }
+
+    match /projectDepartments/{departmentId} {
+      allow read, write: if false;
+    }
+
+    match /projectCustomRoles/{roleId} {
+      allow read, write: if false;
+    }
+
+    match /bankLedgerEntries/{entryId} {
+      allow read, write: if false;
+    }
+
+    match /bankWithdrawals/{withdrawalId} {
+      allow read, write: if false;
+    }
+
+    match /bankExpenses/{expenseId} {
+      allow read, write: if false;
+    }
+
+    match /projectRoadmapPhases/{phaseId} {
+      allow read, write: if false;
+    }
+
+    match /projectRoadmapTasks/{taskId} {
+      allow read, write: if false;
+    }
+
+    match /websiteCustomizations/{docId} {
+      allow read, write: if false;
+    }
+
+    match /productCatalogOverrides/{productId} {
+      allow read, write: if false;
+    }
+
+    match /projectDocuments/{docId} {
+      allow read, write: if false;
+    }
+
+    match /websiteActivityLogs/{logId} {
+      allow read, write: if false;
+    }
+
+    match /workspaceSettings/{configId} {
+      allow read, write: if false;
+    }
+
+    match /emailDeliveryLogs/{logId} {
+      allow read, write: if false;
+    }
   }
 }

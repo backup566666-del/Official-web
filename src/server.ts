@@ -8,6 +8,7 @@ import { handleBadgesApiRequest } from "./lib/badges-api.server";
 import { handleIntegrationApiRequest } from "./lib/discord-api.server";
 import { handleFirebaseAuthProxyRequest } from "./lib/firebase-auth-proxy.server";
 import { handlePaymentsApiRequest } from "./lib/payments-api.server";
+import { handleProjectTeamApiRequest } from "./lib/project-team-api.server";
 
 type ServerEntry = {
   fetch: (request: Request, env: unknown, ctx: unknown) => Promise<Response> | Response;
@@ -73,6 +74,9 @@ export default {
 
       const adminResponse = await handleAdminApiRequest(request);
       if (adminResponse) return adminResponse;
+
+      const projectTeamResponse = await handleProjectTeamApiRequest(request);
+      if (projectTeamResponse) return projectTeamResponse;
 
       const handler = await getServerEntry();
       const response = await handler.fetch(request, env, ctx);

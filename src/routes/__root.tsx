@@ -204,12 +204,19 @@ function RootComponent() {
   const { queryClient } = Route.useRouteContext();
   const router = useRouter();
   const previousUidRef = useRef<string | null | undefined>(undefined);
+  const isProjectTeamRoute = useRouterState({
+    select: (state) =>
+      state.location.pathname === "/project-team" ||
+      state.location.pathname.startsWith("/project-team/"),
+  });
   const isDashboardRoute = useRouterState({
     select: (state) =>
       state.location.pathname === "/dashboard" ||
       state.location.pathname.startsWith("/dashboard/") ||
       state.location.pathname === "/admin" ||
-      state.location.pathname.startsWith("/admin/"),
+      state.location.pathname.startsWith("/admin/") ||
+      state.location.pathname === "/project-team" ||
+      state.location.pathname.startsWith("/project-team/"),
   });
 
   // One app-wide listener: refresh route guards and data when the signed-in identity changes.
@@ -246,7 +253,7 @@ function RootComponent() {
         <Outlet />
       </main>
       {!isDashboardRoute && <SiteFooter />}
-      <FreeCityAiWidget />
+      {!isProjectTeamRoute && <FreeCityAiWidget />}
       <Toaster position="bottom-center" />
     </QueryClientProvider>
   );

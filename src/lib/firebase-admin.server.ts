@@ -241,6 +241,11 @@ const ISO_TIMESTAMP_FIELDS = new Set([
   "citizenVerifiedAt",
   "lastActiveAt",
   "amendedAt",
+  "occurredAt",
+  "firstApprovedAt",
+  "secondApprovedAt",
+  "completedAt",
+  "publishedAt",
 ]);
 
 function encodeValue(key: string, value: unknown): FirestoreValue | undefined {

@@ -475,7 +475,7 @@ export async function updateAdminPresence(
   return { ...caller, presenceStatus, lastLoginAt: nowIso };
 }
 
-async function resolveEmailCredentialsAndStatus(): Promise<{
+export async function resolveEmailCredentialsAndStatus(): Promise<{
   credentials: OfficialEmailCredentials;
   status: EmailTransportStatus;
 }> {
@@ -640,7 +640,11 @@ function buildMemberSummary(params: {
   };
 }
 
-async function loadAllEnrichedMembers(
+export async function listRegisteredUserProfilesForServer(): Promise<UserProfileDoc[]> {
+  return listCollection<UserProfileDoc>("users", memProfiles, "uid", 250);
+}
+
+export async function loadAllEnrichedMembers(
   caller?: VerifiedFirebaseUser | null,
 ): Promise<EnrichedMemberSummary[]> {
   const ownerConfig = getDesignatedOwnerConfig();

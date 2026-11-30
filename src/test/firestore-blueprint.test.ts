@@ -88,6 +88,20 @@ describe("Firebase blueprint & Firestore validation", () => {
       "/emailConfig/{configId}",
       "/emailSecrets/{secretId}",
       "/adminAuditLogs/{logId}",
+      "/projectTeamRoster/{userId}",
+      "/projectDepartments/{departmentId}",
+      "/projectCustomRoles/{roleId}",
+      "/bankLedgerEntries/{entryId}",
+      "/bankWithdrawals/{withdrawalId}",
+      "/bankExpenses/{expenseId}",
+      "/projectRoadmapPhases/{phaseId}",
+      "/projectRoadmapTasks/{taskId}",
+      "/websiteCustomizations/{docId}",
+      "/productCatalogOverrides/{productId}",
+      "/projectDocuments/{docId}",
+      "/websiteActivityLogs/{logId}",
+      "/workspaceSettings/{configId}",
+      "/emailDeliveryLogs/{logId}",
     ]);
   });
 
