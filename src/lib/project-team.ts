@@ -797,6 +797,7 @@ export type ProjectTeamCallerContext = {
 export type WorkspaceSessionContext = {
   uid: string;
   email: string;
+  emailVerified?: boolean;
   displayName: string;
   experience: AccountExperienceCategory;
   primaryPath: "/project-team" | "/dashboard";

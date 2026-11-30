@@ -225,6 +225,7 @@ export async function handleProjectTeamApiRequest(request: Request): Promise<Res
         session: {
           uid: authUser.uid,
           email: authUser.email,
+          emailVerified: false,
           displayName: authUser.email.split("@")[0] || "Member",
           experience: "member",
           primaryPath: "/dashboard",

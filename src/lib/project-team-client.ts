@@ -44,8 +44,13 @@ import type {
 } from "./project-team";
 import type { DeliveryOrderRecord, OrderDeliveryStatus } from "./topup-system";
 
-async function ptAuthedRequest<T>(user: User, path: string, init: RequestInit = {}): Promise<T> {
-  const token = await user.getIdToken();
+async function ptAuthedRequest<T>(
+  user: User,
+  path: string,
+  init: RequestInit = {},
+  forceRefresh = false,
+): Promise<T> {
+  const token = await user.getIdToken(forceRefresh);
   const headers = new Headers(init.headers);
   headers.set("Authorization", `Bearer ${token}`);
   headers.set("Accept", "application/json");
@@ -75,12 +80,14 @@ async function ptAuthedRequest<T>(user: User, path: string, init: RequestInit = 
 export async function fetchWorkspaceSession(
   user: User,
   trackLogin = false,
+  forceRefresh = false,
 ): Promise<WorkspaceSessionContext> {
   const qs = trackLogin ? "?trackLogin=1" : "";
   const res = await ptAuthedRequest<{ ok: true; session: WorkspaceSessionContext }>(
     user,
     `/api/workspace/session${qs}`,
     { method: "GET" },
+    forceRefresh || trackLogin,
   );
   return res.session;
 }

@@ -19,12 +19,15 @@ import {
   Check,
   CheckCircle2,
   Copy,
+  Crown,
   ExternalLink,
   Eye,
   EyeOff,
   KeyRound,
   Lock,
+  LogOut,
   Mail,
+  RefreshCw,
   ShieldCheck,
   Sparkles,
   UserRound,
@@ -51,7 +54,18 @@ import { cn } from "@/lib/utils";
 
 const CONNECT_DISCORD_FLAG_KEY = "fc_connect_discord_after_login";
 
+type LoginSearchParams = {
+  mode?: string;
+  workspace?: string;
+  intent?: string;
+};
+
 export const Route = createFileRoute("/login")({
+  validateSearch: (search: Record<string, unknown>): LoginSearchParams => ({
+    ...(typeof search["mode"] === "string" ? { mode: search["mode"] } : {}),
+    ...(typeof search["workspace"] === "string" ? { workspace: search["workspace"] } : {}),
+    ...(typeof search["intent"] === "string" ? { intent: search["intent"] } : {}),
+  }),
   head: () => ({
     meta: [
       { title: "Sign In & Create Account — Free City Organization" },
@@ -137,12 +151,44 @@ function formatAuthError(
     : "Authentication didn't complete. Please try again.";
 }
 
+function getInitialLoginMode(): "signin" | "signup" | "project_team" | "reset" {
+  if (typeof window === "undefined") return "signin";
+  const hash = window.location.hash.replace(/^#/, "").toLowerCase();
+  const params = new URLSearchParams(window.location.search);
+  const paramMode = params.get("mode")?.toLowerCase();
+  const paramWorkspace = params.get("workspace")?.toLowerCase();
+  if (
+    hash === "project-team" ||
+    paramWorkspace === "project-team" ||
+    paramMode === "project-team"
+  ) {
+    return "project_team";
+  }
+  if (hash === "signup" || paramMode === "signup") {
+    return "signup";
+  }
+  if (hash === "reset" || paramMode === "reset") {
+    return "reset";
+  }
+  return "signin";
+}
+
 function LoginPage() {
   const navigate = useNavigate();
   const router = useRouter();
 
-  const [mode, setMode] = useState<"signin" | "signup" | "reset">("signin");
-  const [discordIntent, setDiscordIntent] = useState(false);
+  const [mode, setMode] = useState<"signin" | "signup" | "project_team" | "reset">(() =>
+    getInitialLoginMode(),
+  );
+  const modeRef = useRef(mode);
+  modeRef.current = mode;
+
+  const [discordIntent, setDiscordIntent] = useState(() => {
+    if (typeof window === "undefined") return false;
+    const hash = window.location.hash.replace(/^#/, "").toLowerCase();
+    const params = new URLSearchParams(window.location.search);
+    return hash === "discord" || params.get("intent")?.toLowerCase() === "discord";
+  });
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -152,6 +198,7 @@ function LoginPage() {
   const [rememberMe, setRememberMe] = useState(true);
 
   const signingInRef = useRef(false);
+  const navigatingRef = useRef(false);
   const [busyProvider, setBusyProvider] = useState<"google" | "discord" | "email" | "reset" | null>(
     null,
   );
@@ -164,6 +211,14 @@ function LoginPage() {
   const [popupBlockedInFrame, setPopupBlockedInFrame] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [heroImgFailed, setHeroImgFailed] = useState(false);
+  const [projectTeamGate, setProjectTeamGate] = useState<{
+    email: string;
+    uid: string;
+    emailVerified: boolean;
+    reason: "unverified" | "not_authorized" | "verify_error";
+    detail: string;
+  } | null>(null);
+  const [gateBusy, setGateBusy] = useState(false);
 
   const hasDiscordIntentInUrl = () => {
     if (typeof window === "undefined") return false;
@@ -177,9 +232,16 @@ function LoginPage() {
     const hash = window.location.hash.replace(/^#/, "").toLowerCase();
     const params = new URLSearchParams(window.location.search);
     const paramMode = params.get("mode")?.toLowerCase();
+    const paramWorkspace = params.get("workspace")?.toLowerCase();
     const paramIntent = params.get("intent")?.toLowerCase();
 
-    if (hash === "signup" || paramMode === "signup") {
+    if (
+      hash === "project-team" ||
+      paramWorkspace === "project-team" ||
+      paramMode === "project-team"
+    ) {
+      setMode("project_team");
+    } else if (hash === "signup" || paramMode === "signup") {
       setMode("signup");
     } else if (hash === "reset" || paramMode === "reset") {
       setMode("reset");
@@ -214,27 +276,88 @@ function LoginPage() {
     });
   }, [rememberMe]);
 
+  async function resolveWorkspaceWithRetry(firebaseUser: User, trackLogin: boolean) {
+    try {
+      return await fetchWorkspaceSession(firebaseUser, trackLogin, true);
+    } catch {
+      await new Promise((resolveDelay) => setTimeout(resolveDelay, 250));
+      return await fetchWorkspaceSession(firebaseUser, trackLogin, true);
+    }
+  }
+
+  async function completeSignedInNavigation(
+    firebaseUser: User,
+    options: { trackLogin: boolean; isMounted?: () => boolean },
+  ) {
+    if (navigatingRef.current) return;
+    const isMounted = options.isMounted ?? (() => true);
+
+    if (typeof firebaseUser.getIdToken !== "function") {
+      if (!isMounted()) return;
+      navigatingRef.current = true;
+      await router.invalidate();
+      navigate({ to: "/dashboard", replace: true });
+      return;
+    }
+
+    try {
+      const session = await resolveWorkspaceWithRetry(firebaseUser, options.trackLogin);
+      if (!isMounted()) return;
+
+      if (session.primaryPath === "/project-team" || session.canAccessProjectTeam) {
+        if (typeof window !== "undefined") {
+          window.sessionStorage.removeItem(CONNECT_DISCORD_FLAG_KEY);
+        }
+        setProjectTeamGate(null);
+        navigatingRef.current = true;
+        await router.invalidate();
+        navigate({ to: "/project-team", replace: true });
+        return;
+      }
+
+      if (modeRef.current === "project_team") {
+        signingInRef.current = false;
+        setBusyProvider(null);
+        const verified = session.emailVerified ?? firebaseUser.emailVerified === true;
+        setProjectTeamGate({
+          email: firebaseUser.email || session.email || "Unknown account",
+          uid: firebaseUser.uid,
+          emailVerified: verified,
+          reason: verified ? "not_authorized" : "unverified",
+          detail: verified
+            ? "This account is currently registered as a regular Member/Citizen rather than the Founder/Owner or an active Project Team member."
+            : "Your email address is not verified yet. Project Team & Owner access requires a verified Google sign-in or verified email address.",
+        });
+        return;
+      }
+
+      if ((discordIntent || hasDiscordIntentInUrl()) && typeof window !== "undefined") {
+        window.sessionStorage.setItem(CONNECT_DISCORD_FLAG_KEY, "1");
+      }
+      navigatingRef.current = true;
+      await router.invalidate();
+      navigate({ to: "/dashboard", replace: true });
+    } catch (err) {
+      if (!isMounted()) return;
+      signingInRef.current = false;
+      setBusyProvider(null);
+      setProjectTeamGate({
+        email: firebaseUser.email || "Signed-in account",
+        uid: firebaseUser.uid,
+        emailVerified: firebaseUser.emailVerified === true,
+        reason: "verify_error",
+        detail:
+          err instanceof Error && err.message
+            ? `Could not verify workspace access (${err.message}). Please retry before opening your portal.`
+            : "Could not verify workspace access right now. Please retry.",
+      });
+    }
+  }
+
   // Complete any pending signInWithRedirect return flow and navigate already signed-in users.
   useEffect(() => {
     let active = true;
-
-    const navigateToWorkspace = async (firebaseUser?: User | null) => {
-      let targetPath: "/dashboard" | "/project-team" = "/dashboard";
-      if (firebaseUser && typeof firebaseUser.getIdToken === "function") {
-        const session = await fetchWorkspaceSession(firebaseUser, true).catch(() => null);
-        if (session?.primaryPath === "/project-team") {
-          targetPath = "/project-team";
-        }
-      }
-      if (
-        targetPath === "/dashboard" &&
-        (discordIntent || hasDiscordIntentInUrl()) &&
-        typeof window !== "undefined"
-      ) {
-        window.sessionStorage.setItem(CONNECT_DISCORD_FLAG_KEY, "1");
-      }
-      navigate({ to: targetPath, replace: true });
-    };
+    const isMounted = () => active;
 
     const handleRedirectAndSession = async () => {
       if (typeof getRedirectResult === "function") {
@@ -245,7 +368,7 @@ function LoginPage() {
             try {
               await syncUserProfile(result.user);
             } catch {
-              // Profile sync is retried inside the dashboard.
+              // Profile sync is retried inside the portal.
             }
             const createdMs = Date.parse(result.user.metadata?.creationTime ?? "");
             const lastSignInMs = Date.parse(result.user.metadata?.lastSignInTime ?? "");
@@ -256,9 +379,8 @@ function LoginPage() {
             ) {
               void triggerWelcomeEmailOnSignup(result.user, result.user.displayName ?? undefined);
             }
-            await router.invalidate();
             if (active) {
-              await navigateToWorkspace(result.user);
+              await completeSignedInNavigation(result.user, { trackLogin: true, isMounted });
             }
             return;
           }
@@ -281,16 +403,16 @@ function LoginPage() {
       if (typeof auth.authStateReady === "function") {
         await auth.authStateReady();
       }
-      if (active && auth.currentUser && !signingInRef.current) {
-        await navigateToWorkspace(auth.currentUser);
+      if (active && auth.currentUser && !signingInRef.current && !navigatingRef.current) {
+        await completeSignedInNavigation(auth.currentUser, { trackLogin: false, isMounted });
       }
     };
 
     void handleRedirectAndSession();
 
     const unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
-      if (active && firebaseUser && !signingInRef.current) {
-        void navigateToWorkspace(firebaseUser);
+      if (active && firebaseUser && !signingInRef.current && !navigatingRef.current) {
+        void completeSignedInNavigation(firebaseUser, { trackLogin: false, isMounted });
       }
     });
 
@@ -298,6 +420,7 @@ function LoginPage() {
       active = false;
       unsubscribe();
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [discordIntent, navigate, router]);
 
   async function applySessionPersistence() {
@@ -388,11 +511,15 @@ function LoginPage() {
     setUnauthorizedDomain(null);
     setPopupBlockedInFrame(false);
     setStatusMessage(null);
+    setProjectTeamGate(null);
     const providerKey = connectDiscordAfter ? "discord" : "google";
     setBusyProvider(providerKey);
     signingInRef.current = true;
+    navigatingRef.current = false;
 
-    const wantsDiscord = connectDiscordAfter || discordIntent || hasDiscordIntentInUrl();
+    const wantsDiscord =
+      modeRef.current !== "project_team" &&
+      (connectDiscordAfter || discordIntent || hasDiscordIntentInUrl());
     if (wantsDiscord && typeof window !== "undefined") {
       window.sessionStorage.setItem(CONNECT_DISCORD_FLAG_KEY, "1");
     }
@@ -404,7 +531,7 @@ function LoginPage() {
       try {
         await syncUserProfile(credential.user);
       } catch {
-        // Profile sync is retried inside the dashboard so transient Firestore errors never block sign-in.
+        // Profile sync is retried inside the portal so transient Firestore errors never block sign-in.
       }
       const createdMs = Date.parse(credential.user.metadata?.creationTime ?? "");
       const lastSignInMs = Date.parse(credential.user.metadata?.lastSignInTime ?? "");
@@ -415,16 +542,7 @@ function LoginPage() {
       ) {
         void triggerWelcomeEmailOnSignup(credential.user, credential.user.displayName ?? undefined);
       }
-      const session =
-        typeof credential.user.getIdToken === "function"
-          ? await fetchWorkspaceSession(credential.user, true).catch(() => null)
-          : null;
-      const targetPath = session?.primaryPath === "/project-team" ? "/project-team" : "/dashboard";
-      if (targetPath === "/project-team" && typeof window !== "undefined") {
-        window.sessionStorage.removeItem(CONNECT_DISCORD_FLAG_KEY);
-      }
-      await router.invalidate();
-      navigate({ to: targetPath, replace: true });
+      await completeSignedInNavigation(credential.user, { trackLogin: true });
     } catch (err) {
       signingInRef.current = false;
       if (connectDiscordAfter && !discordIntent && typeof window !== "undefined") {
@@ -457,6 +575,7 @@ function LoginPage() {
     setUnauthorizedDomain(null);
     setPopupBlockedInFrame(false);
     setStatusMessage(null);
+    setProjectTeamGate(null);
 
     const normalizedEmail = email.trim();
     if (!normalizedEmail) {
@@ -498,15 +617,18 @@ function LoginPage() {
 
     setBusyProvider("email");
     signingInRef.current = true;
+    navigatingRef.current = false;
     try {
       await applySessionPersistence();
+      let signedInUser: User | null = null;
       if (mode === "signup") {
         const credential = await createUserWithEmailAndPassword(auth, normalizedEmail, password);
+        signedInUser = credential.user;
         await updateProfile(credential.user, { displayName: fullName.trim() });
         try {
           await syncUserProfile(credential.user);
         } catch {
-          // Profile sync is retried inside the dashboard.
+          // Profile sync is retried inside the portal.
         }
         void triggerWelcomeEmailOnSignup(credential.user, fullName.trim());
         try {
@@ -517,33 +639,80 @@ function LoginPage() {
         }
       } else {
         const credential = await signInWithEmailAndPassword(auth, normalizedEmail, password);
+        signedInUser = credential.user;
         try {
           await syncUserProfile(credential.user);
         } catch {
-          // Profile sync is retried inside the dashboard.
+          // Profile sync is retried inside the portal.
         }
       }
-      const currentUser = auth.currentUser;
-      const session =
-        currentUser && typeof currentUser.getIdToken === "function"
-          ? await fetchWorkspaceSession(currentUser, true).catch(() => null)
-          : null;
-      const targetPath = session?.primaryPath === "/project-team" ? "/project-team" : "/dashboard";
-      if (
-        targetPath === "/dashboard" &&
-        (discordIntent || hasDiscordIntentInUrl()) &&
-        typeof window !== "undefined"
-      ) {
-        window.sessionStorage.setItem(CONNECT_DISCORD_FLAG_KEY, "1");
-      } else if (targetPath === "/project-team" && typeof window !== "undefined") {
-        window.sessionStorage.removeItem(CONNECT_DISCORD_FLAG_KEY);
+      const currentUser = signedInUser ?? auth.currentUser;
+      if (currentUser) {
+        await completeSignedInNavigation(currentUser, { trackLogin: true });
+      } else {
+        signingInRef.current = false;
+        setBusyProvider(null);
       }
-      await router.invalidate();
-      navigate({ to: targetPath, replace: true });
     } catch (err) {
       signingInRef.current = false;
       handleAuthFailure(err, "email");
       setBusyProvider(null);
+    }
+  }
+
+  async function handleSwitchSignedInAccount() {
+    setGateBusy(true);
+    try {
+      const authLike = auth as unknown as { signOut?: () => Promise<void> };
+      if (typeof authLike.signOut === "function") {
+        await authLike.signOut();
+      } else {
+        const mod = await import("firebase/auth");
+        if (typeof mod.signOut === "function") {
+          await mod.signOut(auth);
+        }
+      }
+      setProjectTeamGate(null);
+      signingInRef.current = false;
+      navigatingRef.current = false;
+      setStatusMessage("Signed out. Sign in below with your Owner or Project Team account.");
+    } catch {
+      toast.error("Could not sign out cleanly. Please refresh and try again.");
+    } finally {
+      setGateBusy(false);
+    }
+  }
+
+  async function handleRetryWorkspaceAccess() {
+    const current = auth.currentUser;
+    if (!current) {
+      setProjectTeamGate(null);
+      return;
+    }
+    setGateBusy(true);
+    try {
+      if (typeof current.reload === "function") {
+        await current.reload();
+      }
+      await completeSignedInNavigation(auth.currentUser ?? current, { trackLogin: true });
+    } catch {
+      toast.error("Still unable to verify workspace access.");
+    } finally {
+      setGateBusy(false);
+    }
+  }
+
+  async function handleResendVerificationForGate() {
+    const current = auth.currentUser;
+    if (!current) return;
+    setGateBusy(true);
+    try {
+      await sendEmailVerification(current);
+      toast.success("Verification email sent. Check your inbox, then click Refresh Access.");
+    } catch {
+      toast.error("Could not send verification email right now. Try Google Sign-In above.");
+    } finally {
+      setGateBusy(false);
     }
   }
 
@@ -580,38 +749,68 @@ function LoginPage() {
                 Free City Organization
               </p>
               <p className="font-display text-lg font-black uppercase tracking-[0.2em] text-foreground">
-                Citizen Portal
+                {mode === "project_team" ? "Project Team Control Center" : "Citizen Portal"}
               </p>
             </div>
           </div>
 
           <div className="relative z-10 mt-10 space-y-5 lg:mt-20">
             <h1 className="hero-title text-balance font-display text-4xl font-black uppercase leading-[0.9] text-foreground sm:text-5xl">
-              Enter the <span className="text-gradient-neon">Night City</span>
+              {mode === "project_team" ? (
+                <>
+                  Command <span className="text-gradient-neon">Free City</span>
+                </>
+              ) : (
+                <>
+                  Enter the <span className="text-gradient-neon">Night City</span>
+                </>
+              )}
             </h1>
             <p className="max-w-md text-sm leading-relaxed text-zinc-200 sm:text-base">
-              Access your member dossier, link your Discord profile, manage applications, unlock
-              official VIP Titans tiers, and track FC transactions in one secure portal.
+              {mode === "project_team"
+                ? "Private executive headquarters for the Free City Founder/Owner and officially appointed Project Team members."
+                : "Access your member dossier, link your Discord profile, manage applications, unlock official VIP Titans tiers, and track FC transactions in one secure portal."}
             </p>
 
-            <ul className="grid gap-3 border-t border-white/15 pt-5 text-xs text-zinc-200 sm:grid-cols-2">
-              <li className="flex items-center gap-2.5">
-                <ShieldCheck className="h-4 w-4 shrink-0 text-electric" />
-                <span>Verified Account Security</span>
-              </li>
-              <li className="flex items-center gap-2.5">
-                <DiscordIcon className="h-4 w-4 shrink-0 text-neon" />
-                <span>Discord Community &amp; Role Sync</span>
-              </li>
-              <li className="flex items-center gap-2.5">
-                <Sparkles className="h-4 w-4 shrink-0 text-gold" />
-                <span>27 Citizen &amp; Staff Badges</span>
-              </li>
-              <li className="flex items-center gap-2.5">
-                <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
-                <span>Account Email Verification</span>
-              </li>
-            </ul>
+            {mode === "project_team" ? (
+              <ul className="grid gap-3 border-t border-white/15 pt-5 text-xs text-zinc-200 sm:grid-cols-2">
+                <li className="flex items-center gap-2.5">
+                  <Crown className="h-4 w-4 shrink-0 text-gold" />
+                  <span>Founder &amp; Executive Control</span>
+                </li>
+                <li className="flex items-center gap-2.5">
+                  <ShieldCheck className="h-4 w-4 shrink-0 text-electric" />
+                  <span>Free City Bank &amp; Ledger</span>
+                </li>
+                <li className="flex items-center gap-2.5">
+                  <Sparkles className="h-4 w-4 shrink-0 text-neon" />
+                  <span>Website Customization Studio</span>
+                </li>
+                <li className="flex items-center gap-2.5">
+                  <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
+                  <span>Team &amp; Role Governance</span>
+                </li>
+              </ul>
+            ) : (
+              <ul className="grid gap-3 border-t border-white/15 pt-5 text-xs text-zinc-200 sm:grid-cols-2">
+                <li className="flex items-center gap-2.5">
+                  <ShieldCheck className="h-4 w-4 shrink-0 text-electric" />
+                  <span>Verified Account Security</span>
+                </li>
+                <li className="flex items-center gap-2.5">
+                  <DiscordIcon className="h-4 w-4 shrink-0 text-neon" />
+                  <span>Discord Community &amp; Role Sync</span>
+                </li>
+                <li className="flex items-center gap-2.5">
+                  <Sparkles className="h-4 w-4 shrink-0 text-gold" />
+                  <span>27 Citizen &amp; Staff Badges</span>
+                </li>
+                <li className="flex items-center gap-2.5">
+                  <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
+                  <span>Account Email Verification</span>
+                </li>
+              </ul>
+            )}
           </div>
         </div>
 
@@ -622,7 +821,7 @@ function LoginPage() {
             <div
               role="tablist"
               aria-label="Authentication mode"
-              className="grid grid-cols-2 gap-1.5 rounded-2xl border border-white/10 bg-black/40 p-1.5"
+              className="grid grid-cols-3 gap-1.5 rounded-2xl border border-white/10 bg-black/40 p-1.5"
             >
               <button
                 type="button"
@@ -634,9 +833,10 @@ function LoginPage() {
                   setUnauthorizedDomain(null);
                   setPopupBlockedInFrame(false);
                   setStatusMessage(null);
+                  setProjectTeamGate(null);
                 }}
                 className={cn(
-                  "min-h-[42px] cursor-pointer rounded-xl px-4 text-xs font-extrabold uppercase tracking-[0.18em] transition-all",
+                  "min-h-[42px] cursor-pointer rounded-xl px-3 text-xs font-extrabold uppercase tracking-[0.14em] transition-all",
                   mode === "signin"
                     ? "bg-gradient-neon text-primary-foreground shadow-neon"
                     : "text-muted-foreground hover:text-foreground",
@@ -654,9 +854,10 @@ function LoginPage() {
                   setUnauthorizedDomain(null);
                   setPopupBlockedInFrame(false);
                   setStatusMessage(null);
+                  setProjectTeamGate(null);
                 }}
                 className={cn(
-                  "min-h-[42px] cursor-pointer rounded-xl px-4 text-xs font-extrabold uppercase tracking-[0.18em] transition-all",
+                  "min-h-[42px] cursor-pointer rounded-xl px-3 text-xs font-extrabold uppercase tracking-[0.14em] transition-all",
                   mode === "signup"
                     ? "bg-gradient-gold text-zinc-950 shadow-gold"
                     : "text-muted-foreground hover:text-foreground",
@@ -664,24 +865,119 @@ function LoginPage() {
               >
                 Create Account
               </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mode === "project_team"}
+                onClick={() => {
+                  setMode("project_team");
+                  setError(null);
+                  setUnauthorizedDomain(null);
+                  setPopupBlockedInFrame(false);
+                  setStatusMessage(null);
+                  setProjectTeamGate(null);
+                }}
+                className={cn(
+                  "min-h-[42px] cursor-pointer rounded-xl px-3 text-xs font-extrabold uppercase tracking-[0.12em] transition-all",
+                  mode === "project_team"
+                    ? "border border-amber-400/50 bg-gradient-to-r from-violet-600/80 to-amber-500/75 text-white shadow-neon"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                Project Team
+              </button>
             </div>
 
             <div className="mt-6">
               <h2 className="font-display text-3xl font-black uppercase tracking-wide text-foreground">
-                {mode === "signup"
-                  ? "Create Citizen Account"
-                  : mode === "reset"
-                    ? "Reset Your Password"
-                    : "Welcome Back, Citizen"}
+                {mode === "project_team"
+                  ? "Owner & Project Team"
+                  : mode === "signup"
+                    ? "Create Citizen Account"
+                    : mode === "reset"
+                      ? "Reset Your Password"
+                      : "Welcome Back, Citizen"}
               </h2>
               <p className="mt-1.5 text-sm text-muted-foreground">
-                {mode === "signup"
-                  ? "Register with email & verify your inbox, or continue instantly with Google."
-                  : mode === "reset"
-                    ? "Enter the email linked to your Free City account and we will send a reset link."
-                    : "Sign in with Google, Discord-linked access, or your verified email credentials."}
+                {mode === "project_team"
+                  ? "Sign in with your authorized Founder/Owner or Project Team Google account or verified email to enter the Control Center."
+                  : mode === "signup"
+                    ? "Register with email & verify your inbox, or continue instantly with Google."
+                    : mode === "reset"
+                      ? "Enter the email linked to your Free City account and we will send a reset link."
+                      : "Sign in with Google, Discord-linked access, or your verified email credentials."}
               </p>
             </div>
+
+            {projectTeamGate && (
+              <div
+                role="status"
+                className="mt-5 space-y-3 rounded-2xl border border-amber-400/45 bg-amber-500/10 p-4 text-xs text-amber-100"
+              >
+                <div className="flex items-start gap-2.5">
+                  <Crown className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
+                  <div className="min-w-0 space-y-1">
+                    <p className="font-bold text-amber-200">
+                      {projectTeamGate.reason === "unverified"
+                        ? "Email Verification Required for Project Team Access"
+                        : projectTeamGate.reason === "verify_error"
+                          ? "Workspace Verification Interrupted"
+                          : "Project Team Access Not Active on This Account"}
+                    </p>
+                    <p className="leading-relaxed text-zinc-200">{projectTeamGate.detail}</p>
+                    <div className="rounded-lg border border-white/10 bg-black/40 p-2.5 text-[11px] text-slate-300">
+                      <div>
+                        Email:{" "}
+                        <span className="font-semibold text-white">{projectTeamGate.email}</span>
+                      </div>
+                      <div className="mt-0.5 break-all">
+                        UID: <code className="text-violet-300">{projectTeamGate.uid}</code>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    disabled={gateBusy}
+                    onClick={() => void handleRetryWorkspaceAccess()}
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-violet-400/50 bg-violet-500/25 px-3 py-1.5 text-[11px] font-semibold text-white transition-colors hover:bg-violet-500/35 disabled:opacity-50"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" />
+                    Refresh Access
+                  </button>
+                  {projectTeamGate.reason === "unverified" && (
+                    <button
+                      type="button"
+                      disabled={gateBusy}
+                      onClick={() => void handleResendVerificationForGate()}
+                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-amber-300/50 bg-amber-400/20 px-3 py-1.5 text-[11px] font-semibold text-amber-100 transition-colors hover:bg-amber-400/30 disabled:opacity-50"
+                    >
+                      Resend Verification Email
+                    </button>
+                  )}
+                  {projectTeamGate.reason === "not_authorized" && (
+                    <button
+                      type="button"
+                      disabled={gateBusy}
+                      onClick={() => navigate({ to: "/dashboard", replace: true })}
+                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-white/20 bg-white/10 px-3 py-1.5 text-[11px] font-semibold text-white transition-colors hover:bg-white/20 disabled:opacity-50"
+                    >
+                      Open Citizen Portal
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={gateBusy}
+                    onClick={() => void handleSwitchSignedInAccount()}
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-rose-400/40 bg-rose-500/15 px-3 py-1.5 text-[11px] font-semibold text-rose-200 transition-colors hover:bg-rose-500/25 disabled:opacity-50"
+                  >
+                    <LogOut className="h-3.5 w-3.5" />
+                    Sign Out &amp; Switch Account
+                  </button>
+                </div>
+              </div>
+            )}
 
             {/* Social / OAuth Sign-In Row */}
             <div className="mt-6 space-y-3">
@@ -692,23 +988,27 @@ function LoginPage() {
                 {busyProvider === "google" ? "Signing in with Google…" : "Continue with Google"}
               </GoogleButton>
 
-              <button
-                type="button"
-                onClick={() => void handleGoogle(true)}
-                disabled={busyProvider !== null}
-                className="flex h-12 w-full cursor-pointer items-center justify-center gap-2.5 rounded-full border border-indigo-400/50 bg-[#5865F2]/20 px-4 text-sm font-semibold text-white transition-all hover:border-indigo-300/80 hover:bg-[#5865F2]/35 hover:shadow-electric disabled:cursor-wait disabled:opacity-60"
-              >
-                <DiscordIcon className="h-4 w-4 text-indigo-300" />
-                <span>
-                  {busyProvider === "discord"
-                    ? "Opening Free City Discord Link…"
-                    : "Continue with Discord"}
-                </span>
-              </button>
-              <p className="text-center text-[11px] leading-relaxed text-muted-foreground">
-                Discord linking authenticates your Free City session first, then connects your
-                official Discord account inside the portal.
-              </p>
+              {mode !== "project_team" && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => void handleGoogle(true)}
+                    disabled={busyProvider !== null}
+                    className="flex h-12 w-full cursor-pointer items-center justify-center gap-2.5 rounded-full border border-indigo-400/50 bg-[#5865F2]/20 px-4 text-sm font-semibold text-white transition-all hover:border-indigo-300/80 hover:bg-[#5865F2]/35 hover:shadow-electric disabled:cursor-wait disabled:opacity-60"
+                  >
+                    <DiscordIcon className="h-4 w-4 text-indigo-300" />
+                    <span>
+                      {busyProvider === "discord"
+                        ? "Opening Free City Discord Link…"
+                        : "Continue with Discord"}
+                    </span>
+                  </button>
+                  <p className="text-center text-[11px] leading-relaxed text-muted-foreground">
+                    Discord linking authenticates your Free City session first, then connects your
+                    official Discord account inside the portal.
+                  </p>
+                </>
+              )}
 
               {(authHandlerBlocked || sameOriginProxy) && (
                 <div className="space-y-2 rounded-2xl border border-amber-400/35 bg-amber-500/10 p-3 text-xs leading-relaxed text-amber-100">
@@ -806,7 +1106,7 @@ function LoginPage() {
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between gap-2">
                     <Label htmlFor="auth-password">Password</Label>
-                    {mode === "signin" && (
+                    {(mode === "signin" || mode === "project_team") && (
                       <button
                         type="button"
                         onClick={() => {
@@ -976,7 +1276,9 @@ function LoginPage() {
                       ? "Create Free City Account"
                       : mode === "reset"
                         ? "Send Password Reset Email"
-                        : "Sign In with Email"}
+                        : mode === "project_team"
+                          ? "Sign In to Project Team"
+                          : "Sign In with Email"}
                 <ArrowRight className="h-4 w-4" />
               </Button>
 

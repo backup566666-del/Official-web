@@ -1,5 +1,6 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { signOut } from "firebase/auth";
 import { ShieldAlert } from "lucide-react";
 import { toast } from "sonner";
 import { CustomizationStudioSection } from "@/components/project-team/CustomizationStudioSection";
@@ -24,6 +25,7 @@ import {
 } from "@/components/project-team/RecordsControlSections";
 import { TeamAndRolesSections } from "@/components/project-team/TeamAndRolesSections";
 import { Button } from "@/components/ui/button";
+import { auth } from "@/lib/firebase";
 import { PROJECT_TEAM_SECTIONS, type ProjectTeamSectionId } from "@/lib/project-team";
 import { fetchProjectTeamMe } from "@/lib/project-team-client";
 
@@ -59,6 +61,7 @@ function ProjectTeamControlCenterPage() {
   const { user } = Route.useRouteContext();
   const search = Route.useSearch();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
 
   const meQuery = useQuery({
     queryKey: ["pt-me", user.uid],
@@ -81,6 +84,13 @@ function ProjectTeamControlCenterPage() {
   const caller = meQuery.data?.caller ?? null;
 
   if (meQuery.isError || !caller) {
+    const handleSwitchAccount = async () => {
+      await queryClient.cancelQueries();
+      queryClient.clear();
+      await signOut(auth);
+      void navigate({ to: "/login", search: { workspace: "project-team" }, replace: true });
+    };
+
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#07050c] px-4 py-12">
         <div className="glass-obsidian max-w-lg rounded-3xl border border-rose-500/40 p-8 text-center">
@@ -93,7 +103,33 @@ function ProjectTeamControlCenterPage() {
             appointed Project Team members. Regular members, VIPs, Verified Citizens, and ordinary
             administrators do not have access to this workspace.
           </p>
+          <div className="mt-4 rounded-xl border border-white/10 bg-black/40 p-3 text-left text-xs text-slate-300">
+            <div>
+              Signed-in email:{" "}
+              <span className="font-semibold text-white">{user.email || "Unknown"}</span>
+            </div>
+            <div className="mt-1">
+              Email verified:{" "}
+              <span className="font-semibold text-white">
+                {user.emailVerified ? "Yes" : "No — verification required"}
+              </span>
+            </div>
+            <div className="mt-1 break-all">
+              Firebase UID: <code className="text-violet-300">{user.uid}</code>
+            </div>
+          </div>
           <div className="mt-6 flex flex-wrap justify-center gap-3">
+            <Button type="button" variant="neon" size="lg" onClick={() => void meQuery.refetch()}>
+              Retry Verification
+            </Button>
+            <Button
+              type="button"
+              variant="gold"
+              size="lg"
+              onClick={() => void handleSwitchAccount()}
+            >
+              Switch Account
+            </Button>
             <Button asChild variant="glass" size="lg">
               <Link to="/dashboard">Return to Member Portal</Link>
             </Button>

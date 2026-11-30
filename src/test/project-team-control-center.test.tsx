@@ -784,4 +784,110 @@ describe("Free City Project Team Control Center — End-to-End 7 Scenarios", () 
     expect(bankResult.summary.recordedBalanceMinor).toBe(575_000);
     expect(bankResult.summary.netRevenueMinor).toBe(875_000);
   });
+
+  it("Scenario 8: Recognizes verified Project Owner email, env-only owner email override, and rejects unverified owner access", async () => {
+    const { isServerDesignatedOwner } = await import("@/lib/firebase-admin.server");
+
+    expect(
+      isServerDesignatedOwner({
+        uid: "any-firebase-uid-for-project-owner",
+        email: "freecitysupportmail@gmail.com",
+        emailVerified: true,
+      }),
+    ).toBe(true);
+
+    expect(
+      isServerDesignatedOwner({
+        uid: FOUNDER_USER.uid,
+        email: FOUNDER_USER.email,
+        emailVerified: true,
+      }),
+    ).toBe(true);
+
+    expect(
+      isServerDesignatedOwner({
+        uid: "any-firebase-uid-for-project-owner",
+        email: "freecitysupportmail@gmail.com",
+        emailVerified: false,
+      }),
+    ).toBe(false);
+
+    // Env-only email override works independently of DEFAULT_OWNER_UID
+    process.env["FREE_CITY_OWNER_EMAIL"] = "custom.founder@freecity.org";
+    delete process.env["FREE_CITY_OWNER_UID"];
+    expect(
+      isServerDesignatedOwner({
+        uid: "new-env-owner-uid",
+        email: "custom.founder@freecity.org",
+        emailVerified: true,
+      }),
+    ).toBe(true);
+    delete process.env["FREE_CITY_OWNER_EMAIL"];
+
+    verifyFirebaseIdTokenAllowUnverifiedMock.mockImplementation(
+      async (authHeader: string | null) => {
+        const token = authHeader?.replace(/^Bearer\s+/i, "").trim() ?? "";
+        if (token === "token-project-owner") {
+          return {
+            uid: "project-owner-uid-999",
+            email: "freecitysupportmail@gmail.com",
+            emailVerified: true,
+          };
+        }
+        if (token === "token-unverified-owner") {
+          return {
+            uid: "project-owner-uid-999",
+            email: "freecitysupportmail@gmail.com",
+            emailVerified: false,
+          };
+        }
+        return null;
+      },
+    );
+    verifyFirebaseIdTokenMock.mockImplementation(async (authHeader: string | null) => {
+      const token = authHeader?.replace(/^Bearer\s+/i, "").trim() ?? "";
+      if (token === "token-project-owner") {
+        return {
+          uid: "project-owner-uid-999",
+          email: "freecitysupportmail@gmail.com",
+          emailVerified: true,
+        };
+      }
+      return null;
+    });
+
+    const verifiedRes = await handleProjectTeamApiRequest(
+      makeApiRequest("/api/workspace/session", { token: "token-project-owner" }),
+    );
+    expect(verifiedRes?.status).toBe(200);
+    const verifiedBody = (await verifiedRes!.json()) as {
+      session: {
+        experience: string;
+        primaryPath: string;
+        canAccessProjectTeam: boolean;
+        canAccessCitizenPortal: boolean;
+        emailVerified?: boolean;
+      };
+    };
+    expect(verifiedBody.session.experience).toBe("founder");
+    expect(verifiedBody.session.primaryPath).toBe("/project-team");
+    expect(verifiedBody.session.canAccessProjectTeam).toBe(true);
+    expect(verifiedBody.session.canAccessCitizenPortal).toBe(false);
+    expect(verifiedBody.session.emailVerified).toBe(true);
+
+    const unverifiedRes = await handleProjectTeamApiRequest(
+      makeApiRequest("/api/workspace/session", { token: "token-unverified-owner" }),
+    );
+    expect(unverifiedRes?.status).toBe(200);
+    const unverifiedBody = (await unverifiedRes!.json()) as {
+      session: {
+        primaryPath: string;
+        canAccessProjectTeam: boolean;
+        emailVerified?: boolean;
+      };
+    };
+    expect(unverifiedBody.session.primaryPath).toBe("/dashboard");
+    expect(unverifiedBody.session.canAccessProjectTeam).toBe(false);
+    expect(unverifiedBody.session.emailVerified).toBe(false);
+  });
 });

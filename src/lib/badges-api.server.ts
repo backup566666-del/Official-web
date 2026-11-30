@@ -25,6 +25,7 @@ import {
   getDesignatedOwnerConfig,
   isFirestoreAdminConfigured,
   isServerAuthorizedAdmin,
+  isServerDesignatedOwner,
   verifyFirebaseIdToken,
   verifyFirebaseIdTokenAllowUnverified,
 } from "./firebase-admin.server";
@@ -75,7 +76,10 @@ export async function handleBadgesApiRequest(request: Request): Promise<Response
 
       const idToken = extractBearerToken(authHeader);
       const adminOk = await isFirestoreAdminConfigured();
-      const ownerConfig = getDesignatedOwnerConfig();
+      const rawOwnerConfig = getDesignatedOwnerConfig();
+      const ownerConfig = isServerDesignatedOwner(caller)
+        ? { ownerUid: caller.uid, ownerEmail: caller.email.trim().toLowerCase() }
+        : rawOwnerConfig;
 
       let profile: UserProfileDoc | null = null;
       let discord: DiscordConnectionDoc | null = null;

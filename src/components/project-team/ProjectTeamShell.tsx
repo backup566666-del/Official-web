@@ -107,7 +107,7 @@ export function ProjectTeamShell({
 
   const handleSignOut = async () => {
     await signOut(auth);
-    await navigate({ to: "/login" });
+    await navigate({ to: "/login", search: { workspace: "project-team" }, replace: true });
   };
 
   const SidebarInner = (

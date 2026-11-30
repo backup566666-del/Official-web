@@ -239,4 +239,71 @@ describe("Free City Latest Redesign UI & Mobile Browser Guarantees", () => {
       expect(mockRedirect).toHaveBeenCalledTimes(1);
     });
   });
+
+  it("supports dedicated Project Team login tab, hides citizen Discord button, and routes verified Owner to /project-team", async () => {
+    const { signInWithPopup } = await import("firebase/auth");
+    const mockPopup = vi.mocked(signInWithPopup);
+    const originalFetch = globalThis.fetch;
+    mockNavigate.mockClear();
+
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.includes("/api/workspace/session")) {
+        return new Response(
+          JSON.stringify({
+            session: {
+              uid: "owner-uid-1",
+              email: "freecitysupportmail@gmail.com",
+              emailVerified: true,
+              displayName: "Free City Founder",
+              experience: "founder",
+              primaryPath: "/project-team",
+              canAccessProjectTeam: true,
+              canAccessAdminPanel: false,
+              canAccessCitizenPortal: false,
+              projectTeamCaller: null,
+              adminCaller: null,
+            },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      return new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    }) as typeof fetch;
+
+    try {
+      const Login = LoginRoute.options.component!;
+      render(<Login />);
+
+      fireEvent.click(screen.getByRole("tab", { name: /project team/i }));
+      expect(screen.getByRole("heading", { name: /owner & project team/i })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /continue with discord/i })).toBeNull();
+      expect(screen.getByRole("button", { name: /sign in to project team/i })).toBeInTheDocument();
+
+      mockPopup.mockResolvedValueOnce({
+        user: {
+          uid: "owner-uid-1",
+          email: "freecitysupportmail@gmail.com",
+          emailVerified: true,
+          displayName: "Free City Founder",
+          metadata: {
+            creationTime: "2026-01-01T00:00:00Z",
+            lastSignInTime: "2026-11-30T10:00:00Z",
+          },
+          getIdToken: vi.fn().mockResolvedValue("mock-owner-jwt"),
+        },
+      } as unknown as Awaited<ReturnType<typeof signInWithPopup>>);
+
+      fireEvent.click(screen.getByRole("button", { name: /continue with google/i }));
+
+      await waitFor(() => {
+        expect(mockNavigate).toHaveBeenCalledWith({ to: "/project-team", replace: true });
+      });
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
 });

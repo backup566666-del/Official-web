@@ -25,6 +25,7 @@ export type VerifiedFirebaseUser = {
 
 export const DEFAULT_OWNER_UID = "dmwcA0f3bcZ7IAGIYgc9rpKmWi72";
 export const DEFAULT_OWNER_EMAIL = "michalmark496@gmail.com";
+export const PROJECT_OWNER_EMAIL = "freecitysupportmail@gmail.com";
 
 export function getDesignatedOwnerConfig(): { ownerUid: string; ownerEmail: string } {
   const ownerUid = process.env["FREE_CITY_OWNER_UID"]?.trim() || DEFAULT_OWNER_UID;
@@ -33,10 +34,31 @@ export function getDesignatedOwnerConfig(): { ownerUid: string; ownerEmail: stri
   return { ownerUid, ownerEmail };
 }
 
+export function isDesignatedOwnerIdentityRecord(uid: string, email: string): boolean {
+  const envUid = process.env["FREE_CITY_OWNER_UID"]?.trim();
+  const envEmail = process.env["FREE_CITY_OWNER_EMAIL"]?.trim().toLowerCase();
+  const actualUid = uid.trim();
+  const actualEmail = email.trim().toLowerCase();
+
+  if (envUid && envEmail) {
+    return actualUid === envUid && actualEmail === envEmail;
+  }
+  if (envEmail) {
+    return actualEmail === envEmail;
+  }
+  if (envUid) {
+    return actualUid === envUid;
+  }
+
+  return (
+    (actualUid === DEFAULT_OWNER_UID && actualEmail === DEFAULT_OWNER_EMAIL) ||
+    actualEmail === PROJECT_OWNER_EMAIL
+  );
+}
+
 export function isServerDesignatedOwner(user: VerifiedFirebaseUser | null | undefined): boolean {
   if (!user || !user.emailVerified) return false;
-  const { ownerUid, ownerEmail } = getDesignatedOwnerConfig();
-  return user.uid.trim() === ownerUid && user.email.trim().toLowerCase() === ownerEmail;
+  return isDesignatedOwnerIdentityRecord(user.uid, user.email);
 }
 
 export async function verifyFirebaseIdTokenAllowUnverified(
@@ -50,6 +72,7 @@ export async function verifyFirebaseIdTokenAllowUnverified(
     const { payload } = await jwtVerify(token, FIREBASE_JWKS, {
       issuer: `https://securetoken.google.com/${PROJECT_ID}`,
       audience: PROJECT_ID,
+      clockTolerance: 30,
     });
     const uid = typeof payload.sub === "string" ? payload.sub : "";
     const email = typeof payload["email"] === "string" ? payload["email"] : "";

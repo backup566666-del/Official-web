@@ -38,6 +38,7 @@ import {
   firestoreListDocs,
   firestoreSetDoc,
   getDesignatedOwnerConfig,
+  isDesignatedOwnerIdentityRecord,
   isFirestoreAdminConfigured,
   isServerDesignatedOwner,
   type VerifiedFirebaseUser,
@@ -686,6 +687,7 @@ export async function resolveWorkspaceSession(
   return {
     uid: user.uid,
     email: user.email,
+    emailVerified: user.emailVerified,
     displayName,
     experience: precedence.experience,
     primaryPath: precedence.primaryPath,
@@ -764,7 +766,9 @@ export async function listProjectTeamRosterAndHistory(): Promise<{
     const customRole = member.customRoleId
       ? customRoles.find((r) => r.roleId === member.customRoleId)
       : undefined;
-    const isOwner = member.uid === ownerConfig.ownerUid;
+    const isOwner =
+      member.uid === ownerConfig.ownerUid ||
+      isDesignatedOwnerIdentityRecord(member.uid, member.email);
     return {
       ...member,
       roleLabel: isOwner
@@ -785,7 +789,10 @@ export async function listProjectTeamRosterAndHistory(): Promise<{
   });
 
   const adminRoster = enrichedMembers.filter(
-    (m) => Boolean(m.adminRole) && m.uid !== ownerConfig.ownerUid,
+    (m) =>
+      Boolean(m.adminRole) &&
+      m.uid !== ownerConfig.ownerUid &&
+      !isDesignatedOwnerIdentityRecord(m.uid, m.email),
   );
   return {
     roster: enrichedRoster,
@@ -842,7 +849,10 @@ export async function appointMemberToRole(params: {
   }
 
   const ownerConfig = getDesignatedOwnerConfig();
-  if (found.uid === ownerConfig.ownerUid) {
+  if (
+    found.uid === ownerConfig.ownerUid ||
+    isDesignatedOwnerIdentityRecord(found.uid, found.email ?? "")
+  ) {
     return {
       ok: false,
       status: 403,
@@ -1064,7 +1074,15 @@ export async function updateProjectTeamMemberRecord(params: {
 > {
   const targetUid = params.targetUid.trim();
   const ownerConfig = getDesignatedOwnerConfig();
-  if (targetUid === ownerConfig.ownerUid) {
+  const existing = await readColDoc<ProjectTeamMemberRecord>(
+    COLLECTION_PT_ROSTER,
+    targetUid,
+    memPtRoster,
+  );
+  if (
+    targetUid === ownerConfig.ownerUid ||
+    isDesignatedOwnerIdentityRecord(targetUid, existing?.email ?? "")
+  ) {
     return {
       ok: false,
       status: 403,
@@ -1078,12 +1096,6 @@ export async function updateProjectTeamMemberRecord(params: {
       message: "Self-modification or self-promotion is strictly blocked.",
     };
   }
-
-  const existing = await readColDoc<ProjectTeamMemberRecord>(
-    COLLECTION_PT_ROSTER,
-    targetUid,
-    memPtRoster,
-  );
   if (!existing) {
     return { ok: false, status: 404, message: "Project Team member not found." };
   }
@@ -2059,7 +2071,8 @@ export async function listGlobalAccountRecords(filters?: {
 
   const merged = members.map((m) => {
     const pt = ptByUid.get(m.uid);
-    const isOwner = m.uid === ownerConfig.ownerUid;
+    const isOwner =
+      m.uid === ownerConfig.ownerUid || isDesignatedOwnerIdentityRecord(m.uid, m.email);
     return {
       ...m,
       projectTeamRole: isOwner

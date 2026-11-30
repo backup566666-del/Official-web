@@ -78,15 +78,26 @@ export function SiteFooter() {
               </Link>
             </li>
             {!user && (
-              <li>
-                <Link
-                  to="/login"
-                  hash="signup"
-                  className="text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
-                >
-                  Create Account
-                </Link>
-              </li>
+              <>
+                <li>
+                  <Link
+                    to="/login"
+                    hash="signup"
+                    className="text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
+                  >
+                    Create Account
+                  </Link>
+                </li>
+                <li>
+                  <Link
+                    to="/login"
+                    search={{ workspace: "project-team" }}
+                    className="text-sm font-medium text-amber-300/90 transition-colors hover:text-amber-200"
+                  >
+                    Project Team Sign In
+                  </Link>
+                </li>
+              </>
             )}
             <li>
               <a
