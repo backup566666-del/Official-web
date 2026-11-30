@@ -209,6 +209,7 @@ function LoginPage() {
   const [authHandlerBlocked, setAuthHandlerBlocked] = useState(false);
   const [sameOriginProxy, setSameOriginProxy] = useState(false);
   const [popupBlockedInFrame, setPopupBlockedInFrame] = useState(false);
+  const [popupQuicFallbackPrompt, setPopupQuicFallbackPrompt] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [heroImgFailed, setHeroImgFailed] = useState(false);
   const [projectTeamGate, setProjectTeamGate] = useState<{
@@ -257,6 +258,8 @@ function LoginPage() {
     void probeDefaultFirebaseAuthReachable().then((reachable) => {
       if (mounted && !reachable) {
         setAuthHandlerBlocked(true);
+        setSameOriginAuthProxyActive(auth, true);
+        setSameOriginProxy(true);
       }
     });
 
@@ -458,11 +461,15 @@ function LoginPage() {
       (providerKey === "google" || providerKey === "discord") &&
       (code === "auth/popup-closed-by-user" ||
         code === "auth/network-request-failed" ||
-        code === "auth/internal-error")
+        code === "auth/internal-error" ||
+        code === "auth/popup-blocked")
     ) {
+      setPopupQuicFallbackPrompt(true);
       void probeDefaultFirebaseAuthReachable().then((reachable) => {
         if (!reachable) {
           setAuthHandlerBlocked(true);
+          setSameOriginAuthProxyActive(auth, true);
+          setSameOriginProxy(true);
         }
       });
     }
@@ -506,10 +513,27 @@ function LoginPage() {
     );
   }
 
+  function handleRetryWithSameOriginProxy() {
+    setSameOriginAuthProxyActive(auth, true);
+    setSameOriginProxy(true);
+    setAuthHandlerBlocked(true);
+    void handleGoogle(false);
+  }
+
+  function focusEmailLogin() {
+    if (typeof document === "undefined") return;
+    const input = document.getElementById("auth-email") as HTMLInputElement | null;
+    if (input) {
+      input.scrollIntoView({ behavior: "smooth", block: "center" });
+      input.focus();
+    }
+  }
+
   async function handleGoogle(connectDiscordAfter = false) {
     setError(null);
     setUnauthorizedDomain(null);
     setPopupBlockedInFrame(false);
+    setPopupQuicFallbackPrompt(false);
     setStatusMessage(null);
     setProjectTeamGate(null);
     const providerKey = connectDiscordAfter ? "discord" : "google";
@@ -1245,6 +1269,34 @@ function LoginPage() {
                       >
                         Try Redirect Sign-In
                       </button>
+                    </div>
+                  )}
+                  {popupQuicFallbackPrompt && (
+                    <div className="space-y-2 border-t border-white/15 pt-2">
+                      <p className="text-[11px] text-amber-100">
+                        Saw &ldquo;This site can&apos;t be reached&rdquo; or{" "}
+                        <code>ERR_QUIC_PROTOCOL_ERROR</code> on mobile? Retry using this site&apos;s
+                        same-origin auth proxy or sign in with your email and password above.
+                      </p>
+                      <div className="flex flex-wrap gap-2">
+                        {!sameOriginProxy && (
+                          <button
+                            type="button"
+                            onClick={handleRetryWithSameOriginProxy}
+                            disabled={busyProvider !== null}
+                            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-amber-300/50 bg-amber-400/20 px-3 py-1.5 text-[11px] font-semibold text-amber-100 transition-colors hover:bg-amber-400/30 disabled:opacity-50"
+                          >
+                            Retry via Same-Origin Auth Proxy
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={focusEmailLogin}
+                          className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-white/20 bg-white/10 px-3 py-1.5 text-[11px] font-semibold text-white transition-colors hover:bg-white/20"
+                        >
+                          Use Email &amp; Password
+                        </button>
+                      </div>
                     </div>
                   )}
                 </div>

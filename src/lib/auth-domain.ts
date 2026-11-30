@@ -10,22 +10,40 @@ function readConfiguredEnvAuthDomain(): string {
   return raw || "";
 }
 
+function readProxyFlag(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return (
+      window.localStorage.getItem(SAME_ORIGIN_PROXY_STORAGE_KEY) === "1" ||
+      window.sessionStorage.getItem(SAME_ORIGIN_PROXY_STORAGE_KEY) === "1"
+    );
+  } catch {
+    return false;
+  }
+}
+
+function writeProxyFlag(enabled: boolean): void {
+  if (typeof window === "undefined") return;
+  for (const storage of [window.localStorage, window.sessionStorage]) {
+    try {
+      if (enabled) {
+        storage.setItem(SAME_ORIGIN_PROXY_STORAGE_KEY, "1");
+      } else {
+        storage.removeItem(SAME_ORIGIN_PROXY_STORAGE_KEY);
+      }
+    } catch {
+      // Ignore storage access errors in restricted frames.
+    }
+  }
+}
+
 export function resolveInitialAuthDomain(): string {
   const configured = readConfiguredEnvAuthDomain();
   if (configured) {
     return configured.replace(/^https?:\/\//i, "").replace(/\/+$/, "");
   }
-  if (typeof window !== "undefined") {
-    try {
-      if (
-        window.sessionStorage.getItem(SAME_ORIGIN_PROXY_STORAGE_KEY) === "1" &&
-        window.location.host
-      ) {
-        return window.location.host;
-      }
-    } catch {
-      // Ignore storage access errors in restricted frames.
-    }
+  if (typeof window !== "undefined" && readProxyFlag() && window.location.host) {
+    return window.location.host;
   }
   return DEFAULT_FIREBASE_AUTH_DOMAIN;
 }
@@ -36,11 +54,7 @@ export function isSameOriginAuthProxyActive(auth: Pick<Auth, "config">): boolean
   if (activeDomain && window.location.host && activeDomain === window.location.host) {
     return true;
   }
-  try {
-    return window.sessionStorage.getItem(SAME_ORIGIN_PROXY_STORAGE_KEY) === "1";
-  } catch {
-    return false;
-  }
+  return readProxyFlag();
 }
 
 export function setSameOriginAuthProxyActive(auth: Pick<Auth, "config">, enabled: boolean): string {
@@ -49,17 +63,7 @@ export function setSameOriginAuthProxyActive(auth: Pick<Auth, "config">, enabled
       ? window.location.host
       : readConfiguredEnvAuthDomain() || DEFAULT_FIREBASE_AUTH_DOMAIN;
 
-  if (typeof window !== "undefined") {
-    try {
-      if (enabled) {
-        window.sessionStorage.setItem(SAME_ORIGIN_PROXY_STORAGE_KEY, "1");
-      } else {
-        window.sessionStorage.removeItem(SAME_ORIGIN_PROXY_STORAGE_KEY);
-      }
-    } catch {
-      // Ignore storage access errors.
-    }
-  }
+  writeProxyFlag(enabled);
 
   if (auth?.config && typeof auth.config === "object") {
     (auth.config as { authDomain?: string }).authDomain = nextDomain;
@@ -82,7 +86,7 @@ export async function probeDefaultFirebaseAuthReachable(): Promise<boolean> {
     await fetch(`https://${DEFAULT_FIREBASE_AUTH_DOMAIN}/__/auth/handler`, {
       mode: "no-cors",
       cache: "no-store",
-      signal: AbortSignal.timeout(4000),
+      signal: AbortSignal.timeout(2500),
     });
     return true;
   } catch {

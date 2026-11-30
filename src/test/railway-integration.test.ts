@@ -214,4 +214,40 @@ describe("Discord & Free City Railway Bot API contract", () => {
     const body = (await res?.json()) as { error?: string };
     expect(body.error).toBeTruthy();
   });
+
+  it("proxies /__/auth/handler with Railway x-forwarded-proto/host and strips upstream cookie Domain", async () => {
+    const { handleFirebaseAuthProxyRequest } = await import("@/lib/firebase-auth-proxy.server");
+
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response("redirecting", {
+        status: 302,
+        headers: {
+          location: "https://noble-leaf-h6gf7.firebaseapp.com/__/auth/callback?code=ok",
+          "set-cookie":
+            "__session=abc123; Path=/; Domain=noble-leaf-h6gf7.firebaseapp.com; Secure; HttpOnly",
+          "alt-svc": 'h3=":443";ma=86400',
+        },
+      }),
+    );
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    const req = new Request("http://127.0.0.1:3000/__/auth/handler?providerId=google.com", {
+      headers: {
+        host: "127.0.0.1:3000",
+        "x-forwarded-host": "official-web-production-9b17a6db.up.railway.app",
+        "x-forwarded-proto": "https",
+      },
+    });
+
+    const res = await handleFirebaseAuthProxyRequest(req);
+    expect(res).not.toBeNull();
+    expect(res?.status).toBe(302);
+    expect(res?.headers.get("location")).toBe(
+      "https://official-web-production-9b17a6db.up.railway.app/__/auth/callback?code=ok",
+    );
+    expect(res?.headers.get("set-cookie")).toContain("__session=abc123");
+    expect(res?.headers.get("set-cookie")).not.toContain("noble-leaf-h6gf7.firebaseapp.com");
+    expect(res?.headers.get("alt-svc")).toBeNull();
+    expect(res?.headers.get("cache-control")).toBe("no-store");
+  });
 });

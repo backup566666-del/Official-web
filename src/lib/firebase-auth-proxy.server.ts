@@ -21,6 +21,37 @@ function isFirebaseHelperPath(pathname: string): boolean {
   return pathname.startsWith("/__/auth/") || pathname.startsWith("/__/firebase/");
 }
 
+function resolveProxyOrigin(
+  request: Request,
+  url: URL,
+): { host: string; proto: string; origin: string } {
+  const fwdHost = request.headers.get("x-forwarded-host")?.split(",")[0]?.trim();
+  const hostHeader = request.headers.get("host")?.trim();
+  const rawHost =
+    (fwdHost && /^[a-zA-Z0-9.:-]+$/.test(fwdHost) ? fwdHost : null) ||
+    (hostHeader && /^[a-zA-Z0-9.:-]+$/.test(hostHeader) ? hostHeader : null) ||
+    url.host;
+
+  const fwdProto = request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim().toLowerCase();
+  const isLocal = rawHost.startsWith("localhost") || rawHost.startsWith("127.0.0.1");
+  const proto =
+    fwdProto === "http" || fwdProto === "https"
+      ? fwdProto
+      : isLocal
+        ? url.protocol.replace(":", "") || "http"
+        : "https";
+
+  return {
+    host: rawHost,
+    proto,
+    origin: `${proto}://${rawHost}`,
+  };
+}
+
+function normalizeProxySetCookie(cookieHeader: string): string {
+  return cookieHeader.replace(/;\s*Domain=[^;]*/gi, "");
+}
+
 export async function handleFirebaseAuthProxyRequest(request: Request): Promise<Response | null> {
   const url = new URL(request.url);
   if (!isFirebaseHelperPath(url.pathname)) {
@@ -32,6 +63,7 @@ export async function handleFirebaseAuthProxyRequest(request: Request): Promise<
     return new Response("Invalid auth helper path.", { status: 400 });
   }
 
+  const proxy = resolveProxyOrigin(request, url);
   const upstreamUrl = `${UPSTREAM_AUTH_ORIGIN}${url.pathname}${url.search}`;
   const forwardHeaders = new Headers();
 
@@ -40,8 +72,8 @@ export async function handleFirebaseAuthProxyRequest(request: Request): Promise<
     if (val) forwardHeaders.set(key, val);
   }
   forwardHeaders.set("host", firebaseConfig.authDomain);
-  forwardHeaders.set("x-forwarded-host", url.host);
-  forwardHeaders.set("x-forwarded-proto", url.protocol.replace(":", ""));
+  forwardHeaders.set("x-forwarded-host", proxy.host);
+  forwardHeaders.set("x-forwarded-proto", proxy.proto);
 
   const method = request.method.toUpperCase();
   const hasBody = method !== "GET" && method !== "HEAD" && method !== "OPTIONS";
@@ -59,14 +91,25 @@ export async function handleFirebaseAuthProxyRequest(request: Request): Promise<
     const responseHeaders = new Headers();
     upstreamRes.headers.forEach((value, key) => {
       const lower = key.toLowerCase();
-      if (HOP_BY_HOP_HEADERS.has(lower)) return;
+      if (HOP_BY_HOP_HEADERS.has(lower) || lower === "set-cookie") return;
       if (lower === "location" && value.startsWith(UPSTREAM_AUTH_ORIGIN)) {
-        const rewritten = `${url.origin}${value.slice(UPSTREAM_AUTH_ORIGIN.length)}`;
+        const rewritten = `${proxy.origin}${value.slice(UPSTREAM_AUTH_ORIGIN.length)}`;
         responseHeaders.set("location", rewritten);
         return;
       }
       responseHeaders.append(key, value);
     });
+
+    const headersWithCookies = upstreamRes.headers as Headers & { getSetCookie?: () => string[] };
+    const setCookies =
+      typeof headersWithCookies.getSetCookie === "function"
+        ? headersWithCookies.getSetCookie()
+        : upstreamRes.headers.get("set-cookie")
+          ? [upstreamRes.headers.get("set-cookie") as string]
+          : [];
+    for (const cookie of setCookies) {
+      responseHeaders.append("set-cookie", normalizeProxySetCookie(cookie));
+    }
 
     if (url.pathname === "/__/auth/handler" || url.pathname === "/__/auth/iframe") {
       responseHeaders.set("cache-control", "no-store");

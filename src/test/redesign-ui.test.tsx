@@ -306,4 +306,22 @@ describe("Free City Latest Redesign UI & Mobile Browser Guarantees", () => {
       globalThis.fetch = originalFetch;
     }
   });
+
+  it("offers 1-tap Retry via Same-Origin Auth Proxy when Google popup fails on mobile QUIC networks", async () => {
+    const { signInWithPopup } = await import("firebase/auth");
+    const mockPopup = vi.mocked(signInWithPopup);
+    const Login = LoginRoute.options.component!;
+
+    mockPopup.mockRejectedValueOnce({ code: "auth/popup-closed-by-user" });
+    render(<Login />);
+
+    fireEvent.click(screen.getByRole("button", { name: /continue with google/i }));
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole("button", { name: /retry via same-origin auth proxy/i }),
+      ).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /use email & password/i })).toBeInTheDocument();
+    });
+  });
 });
